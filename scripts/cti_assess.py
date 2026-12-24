@@ -3109,7 +3109,7 @@ def validate_record(
                 errors.append(f"{path}: Evidence '{eid}' source_grading.independent_of references unknown evidence ID '{ind_ref}'.")
                 continue
             other = ev_by_id.get(ind_ref)
-            other_sg = other.get("source_grading") if isinstance(other, dict) and isinstance(other.get("source_grading"), dict) else {}
+            other_sg = _as_dict(other.get("source_grading")) if isinstance(other, dict) else {}
             other_derived = {r.strip() for r in (_as_list(other_sg.get("derived_from"))) if isinstance(r, str)}
             if ind_ref in derived_set or eid in other_derived or (eid, ind_ref) in qoi_circular_pairs:
                 errors.append(
@@ -6009,7 +6009,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
             or (status == "needs-review" and latest_human is not None)
         )
         if is_counted_review:
-            decision_bucket = (
+            decision_bucket = str(
                 status
                 if status in {"endorsed", "amended", "rejected", "retracted"}
                 else (REVIEW_DECISION_STATUS[latest_human["decision"]] if latest_human is not None else status)

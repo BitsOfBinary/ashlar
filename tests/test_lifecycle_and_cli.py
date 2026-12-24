@@ -1,0 +1,512 @@
+#!/usr/bin/env python3
+"""Phase 5 regression tests: blast-radius, supersede, review quorum, calibration, query, eval, and CLI."""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = BASE_DIR / "scripts"
+EXAMPLES_DIR = BASE_DIR / "examples"
+FIXTURES_DIR = BASE_DIR / "tests" / "fixtures"
+
+sys.path.insert(0, str(SCRIPTS_DIR))
+import cti_assess  # noqa: E402
+
+
+class TestLifecycleAndCli(unittest.TestCase):
+    def test_blast_radius_versioned_supersedes_source_ref_and_tlp_downgrade(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            base = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "team-governed-resolved.json"))
+            for rv in base.get("reviews") or []:
+                rv.pop("audit_hash", None)
+
+            v1 = copy.deepcopy(base)
+            v1["assessment_id"] = "ASM-BR-1"
+            v1["version"] = 1
+            v1["status"] = "superseded"
+            v1["links"] = []
+            cti_assess.save_json(d / "asm1-v1.json", v1)
+
+            v2 = copy.deepcopy(base)
+            v2["assessment_id"] = "ASM-BR-1"
+            v2["version"] = 2
+            v2["status"] = "endorsed"
+            v2["links"] = [
+                {"relationship": "supersedes", "target_type": "assessment", "target_id": "ASM-BR-1@v1"}
+            ]
+            cti_assess.save_json(d / "asm1-v2.json", v2)
+
+            dep_unver = copy.deepcopy(base)
+            dep_unver["assessment_id"] = "ASM-BR-2"
+            dep_unver["version"] = 1
+            dep_unver["status"] = "endorsed"
+            dep_unver["team_governance"]["dissemination_clearance"] = "external-tlp-green"
+            dep_unver["links"] = [
+                {"relationship": "depends_on", "target_type": "assessment", "target_id": "ASM-BR-1"}
+            ]
+            cti_assess.save_json(d / "asm2.json", dep_unver)
+
+            dep_v2_pin = copy.deepcopy(base)
+            dep_v2_pin["assessment_id"] = "ASM-BR-3"
+            dep_v2_pin["version"] = 1
+            dep_v2_pin["status"] = "endorsed"
+            dep_v2_pin["evidence"][0]["source_ref"] = "internal://assessments/ASM-BR-1@v2"
+            dep_v2_pin["links"] = []
+            cti_assess.save_json(d / "asm3.json", dep_v2_pin)
+
+            dep_trans = copy.deepcopy(base)
+            dep_trans["assessment_id"] = "ASM-BR-4"
+            dep_trans["version"] = 1
+            dep_trans["status"] = "endorsed"
+            dep_trans["links"] = [
+                {"relationship": "depends_on", "target_type": "assessment", "target_id": "ASM-BR-3"}
+            ]
+            cti_assess.save_json(d / "asm4.json", dep_trans)
+
+            # Querying superseded v1 must NOT self-flag v2 or leak into v2-pinned ASM-BR-3 / ASM-BR-4
+            br_v1 = cti_assess.compute_blast_radius(d, "ASM-BR-1@v1")
+            self.assertEqual(br_v1["impacted_ids"], [])
+
+            # Querying active v2 matches unversioned ASM-BR-2, evidence source_ref ASM-BR-3, and transitive ASM-BR-4
+            br_v2 = cti_assess.compute_blast_radius(d, "ASM-BR-1@v2", flag_needs_review=True)
+            self.assertEqual(br_v2["impacted_ids"], ["ASM-BR-2", "ASM-BR-3", "ASM-BR-4"])
+            self.assertEqual(br_v2["flagged_needs_review"], ["ASM-BR-2", "ASM-BR-3", "ASM-BR-4"])
+
+            # External-TLP dependent was auto-downgraded to internal-draft
+            reloaded = cti_assess.load_record(d / "asm2.json")
+            self.assertEqual(reloaded["status"], "needs-review")
+            self.assertEqual(reloaded["team_governance"]["dissemination_clearance"], "internal-draft")
+
+    def test_supersede_guards_collection_gap_human_and_workpaper_clone(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            shutil.copytree(FIXTURES_DIR, d / "fx")
+            fx = d / "fx"
+
+            # Same out_path == source path rejected
+            p_t3 = fx / "tier3-contested-attribution.json"
+            with self.assertRaises(ValueError):
+                cti_assess.supersede_record(p_t3, out_path=p_t3, reviewer="lead:a", rationale="bad self")
+
+            # ACH workpaper cloned & stale human_overrides stripped without touching v1 workpaper
+            t3 = cti_assess.load_record(p_t3)
+            ach = next(a for a in t3["sat_artifacts"] if a["technique"] == "ach")
+            old_wp_path = fx / ach["workpaper_ref"]
+            cti_assess.recalc_ach_record(
+                p_t3,
+                override_specs=["E1:H1=I"],
+                reviewer="analyst:old",
+                reason="old override before supersede",
+            )
+            v2_path = fx / "t3-v2.json"
+            sup, errs, _ = cti_assess.supersede_record(p_t3, out_path=v2_path, reviewer="lead:a", rationale="new cycle")
+            self.assertEqual(errs, [], errs)
+            self.assertTrue(sup["saved"])
+            v2 = cti_assess.load_record(v2_path)
+            ach_v2 = next(a for a in v2["sat_artifacts"] if a["technique"] == "ach")
+            self.assertNotEqual(ach_v2["workpaper_ref"], ach["workpaper_ref"])
+            new_wp_data = cti_assess.load_json(fx / ach_v2["workpaper_ref"])
+            self.assertNotIn("human_overrides", new_wp_data["evidence_matrix"][0])
+            self.assertIn("human_overrides", cti_assess.load_json(old_wp_path)["evidence_matrix"][0])
+
+            # Collection-gap supersession preserves collection-gap status
+            p_gap = fx / "collection-gap-clustering.json"
+            gap_v2 = fx / "gap-v2.json"
+            _, g_errs, _ = cti_assess.supersede_record(p_gap, out_path=gap_v2, reviewer="lead:a", rationale="new leads")
+            self.assertEqual(g_errs, [], g_errs)
+            self.assertEqual(cti_assess.load_record(gap_v2)["status"], "collection-gap")
+
+    def test_review_quorum_amend_then_endorse_preserves_amended_and_reject_defer_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            p = d / "q.json"
+            rec = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "worked-example-assessment.json"))
+            rec["status"] = "in-review"
+            rec["reviews"] = [
+                {
+                    "review_id": "REV-005",
+                    "reviewer": "analyst:init",
+                    "reviewed_at": "2026-12-20T09:00:00Z",
+                    "decision": "claim-review",
+                    "rationale": "Non-sequential ID test.",
+                }
+            ]
+            rec["judgment"]["effective_judgment"]["set_by"] = "ai-unreviewed"
+            rec["modules_enabled"].append("team-governance")
+            rec["team_governance"] = {"required_reviewers": 2}
+            cti_assess.save_json(p, rec)
+
+            # Reviewer 1 amends -> status remains in-review, review_id is REV-006 (no collision!)
+            s1, e1, _ = cti_assess.review_record(
+                p,
+                decision="amend",
+                reviewer="analyst:r1",
+                rationale="Lowering confidence due to circularity.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=["A1"],
+                alternative_considered="Single-vendor artefact recycling alternative.",
+                unanchored=True,
+                confidence="low",
+            )
+            self.assertEqual(e1, [], e1)
+            self.assertEqual(s1["review_id"], "REV-006")
+            self.assertEqual(s1["status"], "in-review")
+
+            # Reviewer 2 endorses -> MUST stay 'amended' / 'human-overridden'
+            s2, e2, _ = cti_assess.review_record(
+                p,
+                decision="endorse",
+                reviewer="lead:r2",
+                rationale="Concur with amended call.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=["A1"],
+                alternative_considered="Single-vendor artefact recycling alternative.",
+                unanchored=True,
+            )
+            self.assertEqual(e2, [], e2)
+            self.assertEqual(s2["status"], "amended")
+            self.assertEqual(cti_assess.load_record(p)["judgment"]["effective_judgment"]["set_by"], "human-overridden")
+
+            # Contradictory blind flags rejected
+            with self.assertRaises(ValueError):
+                cti_assess.review_record(
+                    p,
+                    decision="defer",
+                    reviewer="analyst:x",
+                    rationale="Waiting on logs.",
+                    unanchored=True,
+                    blind_mode="none",
+                )
+
+            # Reject forbids edit-only flags
+            shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")
+            p2 = d / "r.json"
+            cti_assess.save_json(p2, cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            with self.assertRaises(ValueError):
+                cti_assess.review_record(
+                    p2,
+                    decision="reject",
+                    reviewer="analyst:x",
+                    rationale="Bad draft.",
+                    phia="low",
+                )
+            sr, er, _ = cti_assess.review_record(p2, decision="reject", reviewer="analyst:x", rationale="Bad draft.")
+            self.assertEqual(er, [], er)
+            self.assertEqual(sr["status"], "rejected")
+
+    def test_cli_recalc_ach_review_query_eval_and_interactive_blind_call(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ex = Path(td) / "ex"
+            shutil.copytree(EXAMPLES_DIR, ex)
+            p_ach = ex / "unc6201-grimbolt-attribution.json"
+
+            # recalc-ach CLI
+            out_ach = io.StringIO()
+            with contextlib.redirect_stdout(out_ach):
+                rc_ach = cti_assess.main(["recalc-ach", str(p_ach), "--dry-run"])
+            self.assertEqual(rc_ach, 0)
+            self.assertIn("leading_hypothesis_id", json.loads(out_ach.getvalue()))
+
+            # review CLI with CSV flags
+            p_t1 = ex / "virtualization-hunt-prioritization.json"
+            out_rev = io.StringIO()
+            with contextlib.redirect_stdout(out_rev):
+                rc_rev = cti_assess.main([
+                    "review",
+                    str(p_t1),
+                    "--decision", "endorse",
+                    "--reviewer", "analyst:cli",
+                    "--rationale", "Confirmed triage priority.",
+                    "--verified-evidence", "E1",
+                    "--alternative-considered", "Alternative lower-priority baseline hypothesis.",
+                    "--unanchored",
+                ])
+            self.assertEqual(rc_rev, 0)
+            self.assertEqual(json.loads(out_rev.getvalue())["status"], "endorsed")
+
+            # query --text does NOT match JSON key names like 'unique_source_count'
+            q_key = cti_assess.query_index(ex, text="unique_source_count", refresh=True)
+            self.assertEqual(q_key["match_count"], 0)
+            with self.assertRaises(ValueError):
+                cti_assess.query_index(ex, limit=-1)
+            with self.assertRaises(ValueError):
+                cti_assess.query_index(ex, status="not-a-status")
+
+            # eval returns exit code 0 on clean examples and 1 on empty dir; detects nested orphans
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cti_assess.main(["eval", str(ex)]), 0)
+            empty_dir = Path(td) / "empty"
+            empty_dir.mkdir()
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cti_assess.main(["eval", str(empty_dir)]), 1)
+
+            nested_snap = ex / "sub" / "snapshots"
+            nested_snap.mkdir(parents=True)
+            (nested_snap / "orphan.txt").write_text("unused", encoding="utf-8")
+            ev_res = cti_assess.evaluate_assessments(ex)
+            self.assertIn("sub/snapshots/orphan.txt", ev_res["orphaned_snapshots"])
+            self.assertIn("missing_audit_hash_count", ev_res)
+
+            # interactive_review preserves Stage 1 blind_call when Stage 2 rationale is entered
+            p_int = ex / "artex-agentic-foresight.json"
+            inputs = iter(["My initial blind call", "E1", "Competing scenario alternative.", "analyst:int", "defer", "Need telemetry", ""])
+            with unittest.mock.patch("builtins.input", side_effect=lambda _: next(inputs)):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    s_int, e_int, _ = cti_assess.interactive_review(p_int, dry_run=True)
+            self.assertEqual(e_int, [], e_int)
+            self.assertEqual(s_int["status"], "deferred")
+
+    def test_calibration_excludes_rejected_from_shifts_and_collection_gap_from_unresolved(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            rec["status"] = "rejected"
+            rec["reviews"] = [
+                {
+                    "review_id": "REV-001",
+                    "reviewer": "analyst:a",
+                    "reviewed_at": "2026-12-20T00:00:00Z",
+                    "decision": "reject",
+                    "rationale": "Rejected draft.",
+                }
+            ]
+            cti_assess.save_json(d / "rej.json", rec)
+            cti_assess.save_json(d / "gap.json", cti_assess.load_record(EXAMPLES_DIR / "unc6040-unc6240-handoff-gap.json"))
+            cal = cti_assess.compute_calibration(d)
+            self.assertEqual(cal["process_audit"]["decisions"]["rejected"], 1)
+            self.assertEqual(cal["process_audit"]["probability_shifts"]["unchanged"], 0)
+            self.assertEqual(cal["process_audit"]["confidence_shifts"]["unchanged"], 0)
+            self.assertEqual(cal["resolution_breakdown"]["unresolved"], 0)
+
+    def test_tier_proportional_verification_profiles_and_shortcuts(self) -> None:
+        templates_dir = BASE_DIR / "templates"
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+
+            # 1. Tier 1 internal endorse without alternative_considered passes both jsonschema & stdlib
+            p_t1 = d / "t1.json"
+            shutil.copy2(templates_dir / "tier1-triage-signal.json", p_t1)
+            s1, e1, _ = cti_assess.review_record(
+                p_t1,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Quick triage spot-check complete.",
+                verified_evidence_refs=["all"],
+                reviewed_assumption_ids=[],
+                alternative_considered=None,
+                dry_run=False,
+            )
+            self.assertEqual(e1, [], e1)
+            self.assertEqual(s1["verification_profile"], "lightweight")
+            self.assertEqual(s1["verification"]["verified_evidence_refs"], ["E1"])
+            self.assertNotIn("alternative_considered", s1["verification"])
+
+            t1_loaded = cti_assess.load_record(p_t1)
+            md_full = cti_assess.render_markdown(t1_loaded, p_t1)
+            self.assertNotIn(", alt:", md_full)
+            saved_js = cti_assess.jsonschema
+            try:
+                cti_assess.jsonschema = None
+                errs_std, _ = cti_assess.validate_record(t1_loaded, p_t1)
+                self.assertEqual(errs_std, [], errs_std)
+            finally:
+                cti_assess.jsonschema = saved_js
+
+            # 2. Tier 1 internal with short alternative_considered (<10 chars) fails
+            p_t1_short = d / "t1_short.json"
+            shutil.copy2(templates_dir / "tier1-triage-signal.json", p_t1_short)
+            _, e_short, _ = cti_assess.review_record(
+                p_t1_short,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Short alt check.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=[],
+                alternative_considered="short",
+                dry_run=True,
+            )
+            self.assertTrue(any("10-300" in e for e in e_short), e_short)
+
+            # 3. Escalation to 'strict': external-tlp-*, required_reviewers=2, decision_differential='high'
+            esc_cases: tuple[tuple[str, str | None, int | None, str | None], ...] = (
+                ("external-tlp-green", "external-tlp-green", None, None),
+                ("multi-reviewer", None, 2, None),
+                ("high-diff", None, None, "high"),
+            )
+            for label, clr_val, req_val, diff_val in esc_cases:
+                p_esc = d / f"t1_{label}.json"
+                esc_rec = copy.deepcopy(cti_assess.load_record(templates_dir / "tier1-triage-signal.json"))
+                esc_rec["modules_enabled"] = ["structured-reasoning"]
+                esc_rec["sat_artifacts"] = [
+                    {
+                        "artifact_id": "KAC-1",
+                        "technique": "kac",
+                        "assumptions": [
+                            {
+                                "id": "A1",
+                                "statement": "Vendor advisory reflects real targeting.",
+                                "fragility": "high",
+                                "status": "unverified",
+                                "impact_if_wrong": "False triage priority.",
+                            }
+                        ],
+                    }
+                ]
+                if req_val is not None:
+                    esc_rec["modules_enabled"].append("team-governance")
+                    esc_rec["team_governance"] = {"required_reviewers": req_val}
+                if diff_val is not None:
+                    esc_rec["decision_context"]["decision_differential"] = diff_val
+                cti_assess.save_json(p_esc, esc_rec)
+                # Omitting alternative_considered AND A1 both fail under strict
+                s_esc, e_esc, _ = cti_assess.review_record(
+                    p_esc,
+                    decision="endorse",
+                    reviewer="analyst:a",
+                    rationale="Trying endorse without alt or A1.",
+                    verified_evidence_refs=["E1"],
+                    reviewed_assumption_ids=[],
+                    alternative_considered=None,
+                    clearance=clr_val,
+                    dry_run=True,
+                )
+                self.assertEqual(s_esc["verification_profile"], "strict", label)
+                self.assertTrue(any("alternative_considered" in e for e in e_esc), (label, e_esc))
+                self.assertTrue(any("high-fragility" in e and "A1" in e for e in e_esc), (label, e_esc))
+
+            # 4. Tier 2 internal (non-high diff) requires alt; missing high-fragility KAC on endorse is warning
+            shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")
+            p_t2 = d / "t2.json"
+            t2_rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            t2_rec["decision_context"]["decision_differential"] = "moderate"
+            t2_rec["sat_artifacts"] = [
+                {
+                    "artifact_id": "KAC-1",
+                    "technique": "kac",
+                    "assumptions": [
+                        {
+                            "id": "A1",
+                            "statement": "Appliance coverage gaps persist.",
+                            "fragility": "high",
+                            "status": "unverified",
+                            "impact_if_wrong": "Misallocated sprint effort.",
+                        },
+                        {
+                            "id": "A2",
+                            "statement": "Secondary telemetry remains enabled.",
+                            "fragility": "low",
+                            "status": "unverified",
+                            "impact_if_wrong": "Minor blind spot.",
+                        },
+                    ],
+                }
+            ]
+            t2_rec["links"] = [
+                {
+                    "relationship": "depends_on",
+                    "target_type": "assumption",
+                    "target_id": "ASM-2026-002#A3",
+                    "note": "Shared tooling baseline.",
+                }
+            ]
+            cti_assess.save_json(p_t2, t2_rec)
+
+            # Missing alt fails on standard profile
+            s_t2_noalt, e_t2_noalt, _ = cti_assess.review_record(
+                p_t2,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="No alt supplied.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=["A1"],
+                alternative_considered=None,
+                dry_run=True,
+            )
+            self.assertEqual(s_t2_noalt["verification_profile"], "standard")
+            self.assertTrue(any("alternative_considered" in e for e in e_t2_noalt), e_t2_noalt)
+
+            # Omitting high-fragility KAC warns on standard profile (no error)
+            _, e_t2_warn, w_t2_warn = cti_assess.review_record(
+                p_t2,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Standard Tier 2 endorse omitting A1.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=[],
+                alternative_considered="Narrow signature-only focus remains plausible.",
+                dry_run=True,
+            )
+            self.assertEqual(e_t2_warn, [], e_t2_warn)
+            self.assertTrue(any("omits high-fragility assumption" in w and "A1" in w for w in w_t2_warn), w_t2_warn)
+
+            # 5. Shortcuts: 'high' and 'all' for assumptions, 'all' for evidence
+            s_high, e_high, _ = cti_assess.review_record(
+                p_t2,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Using high shortcut.",
+                verified_evidence_refs=["all"],
+                reviewed_assumption_ids=["high"],
+                alternative_considered="Narrow signature-only focus remains plausible.",
+                dry_run=True,
+            )
+            self.assertEqual(e_high, [], e_high)
+            self.assertEqual(s_high["verification"]["reviewed_assumption_ids"], ["A1"])
+            self.assertEqual(
+                s_high["verification"]["verified_evidence_refs"],
+                [ev["id"] for ev in t2_rec["evidence"]],
+            )
+
+            s_all, e_all, _ = cti_assess.review_record(
+                p_t2,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Using all shortcut.",
+                verified_evidence_refs=["all"],
+                reviewed_assumption_ids=["all"],
+                alternative_considered="Narrow signature-only focus remains plausible.",
+                dry_run=True,
+            )
+            self.assertEqual(e_all, [], e_all)
+            self.assertEqual(s_all["verification"]["reviewed_assumption_ids"], ["A1", "A2", "ASM-2026-002#A3"])
+
+            # 6. interactive_review on Tier 1 defaults blind_mode to 'light', accepts blank alt, expands 'all'
+            p_t1_int = d / "t1_int.json"
+            shutil.copy2(templates_dir / "tier1-triage-signal.json", p_t1_int)
+            answers = iter(["Looks like low-signal triage.", "all", "", "endorse", "Spot-checked advisory.", ""])
+            with unittest.mock.patch("builtins.input", side_effect=lambda _: next(answers)):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    s_int, e_int, _ = cti_assess.interactive_review(p_t1_int, reviewer="analyst:bob", dry_run=True)
+            self.assertEqual(e_int, [], e_int)
+            self.assertEqual(s_int["verification_profile"], "lightweight")
+            self.assertEqual(s_int["verification"]["blind_mode"], "light")
+            self.assertEqual(s_int["verification"]["verified_evidence_refs"], ["E1"])
+            self.assertNotIn("alternative_considered", s_int["verification"])
+
+    def test_eval_tracks_single_source_tier23_count(self) -> None:
+        ev_res = cti_assess.evaluate_assessments(EXAMPLES_DIR)
+        # Counts active Tier 2/3 non-collection-gap single-source assessments (ASM-2026-002, 003, 005)
+        self.assertEqual(ev_res["single_source_tier23_count"], 3)
+        by_id_ver = {f"{item['assessment_id']}@{item['path']}": item for item in ev_res["items"]}
+        self.assertTrue(all("unique_source_count" in item for item in ev_res["items"]))
+        self.assertEqual(by_id_ver["ASM-2026-002@unc6201-grimbolt-attribution.json"]["unique_source_count"], 1)
+        self.assertEqual(by_id_ver["ASM-2026-003@virtualization-hunt-prioritization.json"]["unique_source_count"], 1)
+        self.assertEqual(by_id_ver["ASM-2026-005@artex-agentic-foresight.json"]["unique_source_count"], 1)
+        self.assertGreaterEqual(
+            by_id_ver["ASM-2026-001@promptlock-circularity-audit-v2.json"]["unique_source_count"], 2
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

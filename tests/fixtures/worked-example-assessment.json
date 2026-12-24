@@ -1,0 +1,248 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-001",
+  "version": 1,
+  "status": "amended",
+  "tier": 2,
+  "created_at": "2026-12-19T08:05:00Z",
+  "updated_at": "2026-12-19T14:30:00Z",
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "campaign-clustering",
+    "statement": "Recent RMM-abuse reporting reflects a single observed incident amplified by circular coverage rather than a multi-victim targeted campaign against mid-market manufacturing.",
+    "narrative": "Vendor A documents one trojanized commercial RMM incident via SEO-poisoned download [E1]. Follow-on news and forum items paraphrase that incident without new telemetry [E2][E3], while internal Q4 EDR telemetry across 14,000 endpoints shows zero matching installer hashes or domains [E4].",
+    "scope": "Mid-market manufacturing sector; legitimate RMM tooling abuse",
+    "timeframe": "2026-Q4",
+    "question": "Does recent RMM-abuse chatter indicate a targeted campaign against mid-market manufacturing requiring urgent detection updates?"
+  },
+  "decision_context": {
+    "consumers": ["detection-engineering", "incident-response"],
+    "decision_at_stake": "Whether to divert current detection sprint capacity into urgent manufacturing-specific RMM blocking rules.",
+    "decision_differential": "moderate",
+    "if_leading_holds": "Maintain routine baseline monitoring for browser-spawned RMM installs; no emergency sprint interrupt.",
+    "if_alternative_holds": "Prioritize emergency RMM installer hash blocking and proactive hunt across all manufacturing endpoints."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://vendor-a.example/research/rmm-drop-dec2026",
+      "observation_kind": "osint-report",
+      "summary": "Vendor A documents one incident involving a trojanized installer deploying a commercial RMM tool inside a European manufacturer.",
+      "excerpt": "Single IR engagement observed signed RMM binary installed via SEO-poisoned download.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "primary",
+        "independent_of": ["E4"],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Original IR telemetry from Vendor A; credible single incident, no multi-victim proof."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://news-digest.example/rmm-surge-manufacturing",
+      "observation_kind": "osint-report",
+      "summary": "Security news article claiming a new wave of RMM attacks is hitting manufacturers, paraphrasing Vendor A.",
+      "excerpt": "Citing Vendor A's recent findings, attackers are actively targeting manufacturers with RMM software.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "independent_of": [],
+        "derived_from": ["E1"],
+        "deception_risk": "unknown",
+        "notes": "Circular reporting: directly paraphrases E1 without adding independent telemetry."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "https://forum-mirror.example/thread/88412",
+      "observation_kind": "human-reporting",
+      "summary": "Unverified forum repost referencing 'manufacturing RMM access' for sale using wording echoing E1.",
+      "excerpt": "New bundle available — same playbook described in recent vendor blog.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "independent_of": [],
+        "derived_from": ["E1"],
+        "deception_risk": "high",
+        "notes": "Likely opportunistic hype echoing E1; no sample, hash, or victim proof provided."
+      }
+    },
+    {
+      "id": "E4",
+      "source_ref": "internal://telemetry/edr-rmm-baseline-q4",
+      "observation_kind": "telemetry",
+      "summary": "Internal Q4 telemetry shows steady baseline noise of IT-approved RMM installs with zero SEO-poisoned installer matches.",
+      "excerpt": "0 hits on E1 installer hashes/domains across 14,000 endpoints; 23% YoY rise in legitimate RMM usage.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "primary",
+        "independent_of": ["E1"],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Direct internal sensor data confirming no matching IOCs inside our environment."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Three external items aligned on RMM abuse in manufacturing, though internal telemetry showed zero matching IOCs."
+    },
+    "effective_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Only one independent primary incident (E1) exists; E2 and E3 are circular/unverified echoes of E1, and E4 shows zero internal matches.",
+      "set_by": "human-overridden"
+    },
+    "ai_signal": {
+      "salience": 0.87,
+      "raw_score": 0.81,
+      "scale_note": "Original AI pipeline cluster salience score (pre-review) — NOT analytic confidence."
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "pipeline:cti-cluster-digest-v2",
+    "model": "example-llm-model-id",
+    "prompt_or_workflow_ref": ".agents/skills/cti-assess/SKILL.md",
+    "prompt_template_hash": "sha256:9b74c989c0e1a44f",
+    "skill_chain": [
+      "quality-of-info",
+      "kac",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Multi-source OSINT chatter required quality-of-info circularity auditing, kac for independence premises, and signposts; skipped ACH because only one primary incident exists.",
+    "input_refs": [
+      "https://vendor-a.example/research/rmm-drop-dec2026",
+      "https://news-digest.example/rmm-surge-manufacturing",
+      "https://forum-mirror.example/thread/88412",
+      "internal://telemetry/edr-rmm-baseline-q4"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "low",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary",
+          "note": "First-hand IR telemetry covering one European manufacturing incident."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "unverified",
+          "note": "Paraphrases E1 with zero new indicators or victim confirmation."
+        },
+        {
+          "evidence_ref": "E3",
+          "grade_summary": "unverified",
+          "note": "Forum repost with high hype/deception risk and no proof."
+        },
+        {
+          "evidence_ref": "E4",
+          "grade_summary": "primary",
+          "note": "Direct internal EDR baseline; independent of Vendor A."
+        }
+      ],
+      "corroboration_gaps": [
+        "No second independent IR vendor or ISAC report confirming distinct manufacturing victims."
+      ],
+      "circularity_flags": [
+        {
+          "evidence_ref": "E2",
+          "derived_from_ref": "E1",
+          "note": "News digest quotes Vendor A directly without independent telemetry."
+        },
+        {
+          "evidence_ref": "E3",
+          "derived_from_ref": "E1",
+          "note": "Forum listing mirrors E1 playbook wording with no new hashes."
+        }
+      ],
+      "deception_flags": [
+        "E3 exhibits opportunistic broker hype traits (no sample or IOC proof)."
+      ]
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "External items E1, E2, and E3 represent independent corroboration of a multi-victim campaign.",
+          "fragility": "high",
+          "status": "challenged",
+          "impact_if_wrong": "Removes the basis for calling this a campaign; collapses to a single observed incident."
+        },
+        {
+          "id": "A2",
+          "statement": "SEO-poisoned installer delivery indicates deliberate sector targeting rather than opportunistic selection.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "Indicates broad opportunistic risk rather than manufacturing-specific targeting."
+        }
+      ]
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Independent IR vendor publishes 2+ distinct manufacturing victims with shared RMM infra not derived from E1.",
+          "direction": "invalidates",
+          "target_hypothesis_id": null,
+          "query_or_monitor_ref": "feed://isac/mfg-rmm-campaign-watch"
+        },
+        {
+          "id": "S2",
+          "observable": "Internal EDR detects unexpected RMM install preceded by browser search download.",
+          "direction": "weakens",
+          "target_hypothesis_id": null,
+          "query_or_monitor_ref": "siem://hunt/browser-to-rmm-service"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "relationship": "supported_by",
+      "target_type": "external_uri",
+      "target_id": "https://vendor-a.example/research/rmm-drop-dec2026",
+      "note": "Only verified primary external incident."
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-001",
+      "reviewer": "analyst:s.patel",
+      "reviewed_at": "2026-12-19T14:30:00Z",
+      "decision": "amend",
+      "verification": {
+        "verified_evidence_refs": ["E1", "E2", "E3", "E4"],
+        "reviewed_assumption_ids": ["A1", "A2"],
+        "alternative_considered": "Assessed whether E2 and E3 reflected independent manufacturing victims rather than circular echoes of E1.",
+        "unanchored_review": true
+      },
+      "changes_made": [
+        "Downgraded effective_judgment.estimative_probability from AI 'likely' to 'realistic-possibility'.",
+        "Downgraded effective_judgment.analytic_confidence from AI 'moderate' to 'low'.",
+        "Marked E2 and E3 as derived_from E1 (circular reporting).",
+        "Flipped assumption A1 status from 'unverified' to 'challenged'."
+      ],
+      "assumption_overrides": [
+        "A1: unverified -> challenged"
+      ],
+      "rationale": "Spot-checking sources caught classic circular reporting: E2 quotes E1 verbatim and E3 echoes E1 without proof. Preserved AI's original likely/moderate call in ai_judgment for future prompt calibration."
+    }
+  ]
+}

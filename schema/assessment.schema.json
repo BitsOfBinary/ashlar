@@ -1,0 +1,1561 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ashlar:schema:assessment:0.1.0",
+  "title": "Ashlar: Human-Anchored AI-Assisted CTI Assessment",
+  "description": "Tool- and agent-agnostic CTI assessment schema supporting adaptive SAT toolkit routing, explicit collection-gap stops, neutral snapshot-backed evidence, ACH sensitivity diagnostics, blind human verification, multi-platform URIs, and L0/L1/L2 progressive disclosure.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "assessment_id",
+    "version",
+    "status",
+    "created_at",
+    "modules_enabled",
+    "claim",
+    "evidence",
+    "judgment",
+    "provenance",
+    "reviews"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["0.1.0"],
+      "description": "Assessment schema version."
+    },
+    "assessment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonic version number. Increment and link via 'supersedes' on material updates from new intel or blast-radius re-evaluation."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ai-candidate",
+        "collection-gap",
+        "in-review",
+        "endorsed",
+        "amended",
+        "needs-review",
+        "rejected",
+        "deferred",
+        "human-authored",
+        "superseded",
+        "retracted"
+      ]
+    },
+    "tier": {
+      "type": "integer",
+      "enum": [1, 2, 3],
+      "description": "Rigor tier (1=Triage Signal, 2=Standard Assessment, 3=High-Stakes/Contested SAT)."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "modules_enabled": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "source-grading",
+          "structured-reasoning",
+          "team-governance",
+          "interop-stix-prov"
+        ]
+      }
+    },
+    "claim": {
+      "$ref": "#/$defs/claim"
+    },
+    "decision_context": {
+      "$ref": "#/$defs/decisionContext"
+    },
+    "collection_gaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/collectionGap"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/evidenceItem"
+      }
+    },
+    "judgment": {
+      "$ref": "#/$defs/judgment"
+    },
+    "provenance": {
+      "$ref": "#/$defs/provenance"
+    },
+    "sat_artifacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/satArtifact"
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/linkEdge"
+      }
+    },
+    "reviews": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reviewEntry"
+      }
+    },
+    "team_governance": {
+      "$ref": "#/$defs/teamGovernanceModule"
+    },
+    "interop": {
+      "$ref": "#/$defs/interopModule"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "endorsed"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "reviews": {
+            "minItems": 1,
+            "contains": {
+              "type": "object",
+              "required": ["decision", "verification"],
+              "properties": {
+                "decision": {
+                  "const": "endorse"
+                }
+              }
+            }
+          },
+          "judgment": {
+            "properties": {
+              "effective_judgment": {
+                "properties": {
+                  "estimative_probability": {
+                    "type": "string"
+                  },
+                  "analytic_confidence": {
+                    "type": "string"
+                  },
+                  "set_by": {
+                    "const": "human-endorsed"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "amended"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "reviews": {
+            "minItems": 1,
+            "contains": {
+              "type": "object",
+              "required": ["decision", "verification"],
+              "properties": {
+                "decision": {
+                  "const": "amend"
+                }
+              }
+            }
+          },
+          "judgment": {
+            "properties": {
+              "effective_judgment": {
+                "properties": {
+                  "estimative_probability": {
+                    "type": "string"
+                  },
+                  "analytic_confidence": {
+                    "type": "string"
+                  },
+                  "set_by": {
+                    "const": "human-overridden"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ai-candidate"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "provenance": {
+            "properties": {
+              "author_type": {
+                "enum": ["ai", "hybrid"]
+              }
+            }
+          },
+          "judgment": {
+            "properties": {
+              "ai_judgment": {
+                "type": "object",
+                "properties": {
+                  "estimative_probability": {
+                    "type": "string"
+                  },
+                  "analytic_confidence": {
+                    "type": "string"
+                  }
+                }
+              },
+              "effective_judgment": {
+                "properties": {
+                  "estimative_probability": {
+                    "type": "string"
+                  },
+                  "analytic_confidence": {
+                    "type": "string"
+                  },
+                  "set_by": {
+                    "const": "ai-unreviewed"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "collection-gap"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["collection_gaps"],
+        "properties": {
+          "collection_gaps": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "human-authored"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "provenance": {
+            "properties": {
+              "author_type": {
+                "const": "human"
+              }
+            }
+          },
+          "judgment": {
+            "properties": {
+              "ai_judgment": {
+                "type": "null"
+              },
+              "effective_judgment": {
+                "properties": {
+                  "estimative_probability": {
+                    "type": "string"
+                  },
+                  "analytic_confidence": {
+                    "type": "string"
+                  },
+                  "set_by": {
+                    "const": "human-authored"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": ["retracted", "rejected", "deferred", "needs-review", "superseded"]
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "reviews": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["team_governance"]
+      },
+      "then": {
+        "properties": {
+          "modules_enabled": {
+            "contains": {
+              "const": "team-governance"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["interop"]
+      },
+      "then": {
+        "properties": {
+          "modules_enabled": {
+            "contains": {
+              "const": "interop-stix-prov"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["team_governance"],
+        "properties": {
+          "team_governance": {
+            "required": ["dissemination_clearance"],
+            "properties": {
+              "dissemination_clearance": {
+                "pattern": "^external-tlp-"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "enum": ["endorsed", "amended", "human-authored", "superseded"]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "relativeRef": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!.*\\\\)(?!/)(?![A-Za-z][A-Za-z0-9+.-]*:)(?!.*(?:^|/)\\.\\.(?:/|$))\\S(?:.*\\S)?$"
+        }
+      ]
+    },
+    "phiaProbability": {
+      "type": ["string", "null"],
+      "description": "UK PHIA Probability Yardstick bands.",
+      "enum": [
+        "remote-chance",
+        "highly-unlikely",
+        "unlikely",
+        "realistic-possibility",
+        "likely",
+        "highly-likely",
+        "almost-certain",
+        null
+      ]
+    },
+    "analyticConfidence": {
+      "type": ["string", "null"],
+      "enum": ["low", "moderate", "high", null]
+    },
+    "achScore": {
+      "type": "string",
+      "enum": ["CC", "C", "N", "I", "II"]
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "statement"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "attribution",
+            "intent",
+            "capability",
+            "campaign-clustering",
+            "activity-status",
+            "forecast",
+            "exposure",
+            "triage-signal"
+          ]
+        },
+        "title": {
+          "type": ["string", "null"],
+          "maxLength": 100
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "narrative": {
+          "type": ["string", "null"],
+          "maxLength": 800,
+          "description": "Concise synthesis grounded with inline [E#] citations pointing to evidence[].id."
+        },
+        "scope": {
+          "type": ["string", "null"]
+        },
+        "timeframe": {
+          "type": ["string", "null"]
+        },
+        "question": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "decisionContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision_at_stake", "decision_differential"],
+      "properties": {
+        "consumers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "decision_at_stake": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "decision_differential": {
+          "type": "string",
+          "enum": ["high", "moderate", "low", "none"]
+        },
+        "if_leading_holds": {
+          "type": ["string", "null"],
+          "maxLength": 240
+        },
+        "if_alternative_holds": {
+          "type": ["string", "null"],
+          "maxLength": 240
+        },
+        "interim_posture": {
+          "type": ["string", "null"],
+          "maxLength": 240,
+          "description": "Optional no-regrets interim defensive or monitoring action while an assessment is halted at collection-gap or pending human review."
+        },
+        "requirement_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "consumer_outcome": {
+          "type": ["string", "null"],
+          "maxLength": 300
+        }
+      }
+    },
+    "collectionGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "gap", "priority"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "gap": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "recommended_pivot": {
+          "type": ["string", "null"],
+          "description": "Optional pivot query or URI (siem://, opencti://, misp://, synapse://, https://, etc.). Only populate platform-specific tool URIs when those tools are configured or explicitly provided by the user."
+        },
+        "resolves": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "IDs resolved by filling this gap: sat_artifacts[].artifact_id (including cluster-diamond, chronology, and deception-check), KAC assumption IDs, ACH hypothesis IDs, scenario IDs, signpost IDs (S#), chronology event IDs (T#), evidence IDs, or (when a cluster-diamond artifact is present) its relationship_hypothesis enum values."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
+        }
+      }
+    },
+    "sourceGrading": {
+      "type": "object",
+      "description": "Opt-in Module 1 (source-grading) attached per evidence item.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "simple_grade": {
+          "type": "string",
+          "enum": ["primary", "corroborated", "unverified"]
+        },
+        "admiralty_grade": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reliability", "credibility", "code"],
+          "properties": {
+            "reliability": {
+              "type": "string",
+              "enum": ["A", "B", "C", "D", "E", "F"]
+            },
+            "credibility": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "code": {
+              "type": "string",
+              "pattern": "^[A-F][1-6]$"
+            }
+          }
+        },
+        "independent_of": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "derived_from": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Evidence IDs or external URIs this item paraphrases or depends on (circular-reporting detection)."
+        },
+        "deception_risk": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "unknown"]
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "evidenceItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_ref", "summary"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "snapshot_ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["snapshot_ref"]
+          },
+          "then": {
+            "required": ["content_hash"],
+            "properties": {
+              "content_hash": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-fA-F]{64}$"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "URI-first pointer (https://, stix://, opencti://, misp://, synapse://, siem://, internal://, file://, etc.)."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "observation_kind": {
+          "type": "string",
+          "enum": [
+            "telemetry",
+            "artifact",
+            "enrichment",
+            "osint-report",
+            "tip-entity",
+            "human-reporting",
+            "baseline-context"
+          ]
+        },
+        "excerpt": {
+          "type": ["string", "null"],
+          "maxLength": 300
+        },
+        "snapshot_ref": {
+          "$ref": "#/$defs/relativeRef",
+          "description": "Optional relative path to local L2 content-addressed source snapshot."
+        },
+        "content_hash": {
+          "type": ["string", "null"],
+          "pattern": "^sha256:[0-9a-fA-F]{64}$"
+        },
+        "captured_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "workpaper_ref": {
+          "$ref": "#/$defs/relativeRef",
+          "description": "Optional relative path to L2 cold sidecar with extended excerpts or raw artifacts."
+        },
+        "verified_by_human": {
+          "type": "boolean"
+        },
+        "source_group": {
+          "type": ["string", "null"]
+        },
+        "tlp": {
+          "type": ["string", "null"],
+          "enum": [
+            "TLP:CLEAR",
+            "TLP:GREEN",
+            "TLP:AMBER",
+            "TLP:AMBER+STRICT",
+            "TLP:RED",
+            null
+          ],
+          "description": "Optional FIRST TLP 2.0 handling marking for this evidence item. External dissemination_clearance cannot be less restrictive than any cited evidence[].tlp."
+        },
+        "source_grading": {
+          "$ref": "#/$defs/sourceGrading"
+        }
+      }
+    },
+    "judgmentCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimative_probability", "analytic_confidence"],
+      "properties": {
+        "estimative_probability": {
+          "$ref": "#/$defs/phiaProbability"
+        },
+        "analytic_confidence": {
+          "$ref": "#/$defs/analyticConfidence"
+        },
+        "confidence_rationale": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "effectiveJudgment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimative_probability", "analytic_confidence", "set_by"],
+      "properties": {
+        "estimative_probability": {
+          "$ref": "#/$defs/phiaProbability"
+        },
+        "analytic_confidence": {
+          "$ref": "#/$defs/analyticConfidence"
+        },
+        "confidence_rationale": {
+          "type": ["string", "null"]
+        },
+        "set_by": {
+          "type": "string",
+          "enum": [
+            "ai-unreviewed",
+            "human-endorsed",
+            "human-overridden",
+            "human-authored"
+          ]
+        }
+      }
+    },
+    "aiSignal": {
+      "type": "object",
+      "description": "Raw machine heuristic metadata kept strictly separate from PHIA probability and analytic confidence.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "salience": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "raw_score": {
+          "type": ["number", "null"]
+        },
+        "scale_note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "type": ["string", "null"],
+          "enum": ["confirmed", "falsified", "prevented-by-action", "indeterminate", null]
+        },
+        "resolved_at": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "resolution_note": {
+          "type": ["string", "null"]
+        },
+        "resolved_by": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "judgment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ai_judgment", "effective_judgment"],
+      "properties": {
+        "ai_judgment": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/judgmentCall" }
+          ]
+        },
+        "effective_judgment": {
+          "$ref": "#/$defs/effectiveJudgment"
+        },
+        "ai_signal": {
+          "$ref": "#/$defs/aiSignal"
+        },
+        "calibration": {
+          "$ref": "#/$defs/calibration"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["author_type", "agent_id"],
+      "properties": {
+        "author_type": {
+          "type": "string",
+          "enum": ["ai", "human", "hybrid"]
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": ["string", "null"]
+        },
+        "prompt_or_workflow_ref": {
+          "type": ["string", "null"],
+          "description": "Ashlar workflow ref or upstream external collection/enrichment framework or skill-pack workflow ref (keep skill_chain strictly to Ashlar's canonical SAT names)."
+        },
+        "prompt_template_hash": {
+          "type": ["string", "null"]
+        },
+        "skill_chain": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "quality-of-info",
+              "ach",
+              "cluster-diamond",
+              "chronology",
+              "deception-check",
+              "scenario-foresight",
+              "kac",
+              "devils-advocacy",
+              "indicators-signposts"
+            ]
+          }
+        },
+        "routing_rationale": {
+          "type": ["string", "null"],
+          "maxLength": 500
+        },
+        "input_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "humanOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hypothesis_id", "previous_score", "new_score", "reviewer", "reason"],
+      "properties": {
+        "hypothesis_id": { "type": "string", "minLength": 1 },
+        "previous_score": { "$ref": "#/$defs/achScore" },
+        "new_score": { "$ref": "#/$defs/achScore" },
+        "reviewer": { "type": "string", "minLength": 1 },
+        "overridden_at": { "type": ["string", "null"], "format": "date-time" },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "achMatrixRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_ref", "weight", "scores", "ai_reasoning"],
+      "properties": {
+        "evidence_ref": { "type": "string", "minLength": 1 },
+        "weight": { "type": "string", "enum": ["high", "medium", "low", "zero-circular"] },
+        "independence_group": { "type": ["string", "null"] },
+        "scores": {
+          "type": "object",
+          "minProperties": 2,
+          "additionalProperties": { "$ref": "#/$defs/achScore" }
+        },
+        "ai_reasoning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220
+        },
+        "human_overrides": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/humanOverride" }
+        }
+      }
+    },
+    "achSensitivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score_margin", "close_call", "pivotal_evidence_refs"],
+      "properties": {
+        "score_margin": { "type": "number", "minimum": 0 },
+        "runner_up_hypothesis_id": { "type": ["string", "null"] },
+        "close_call": { "type": "boolean" },
+        "pivotal_evidence_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "pivotal_independence_groups": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "single_group_dominant": {
+          "type": "boolean"
+        },
+        "tied_leading_hypothesis_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "tied_runner_up_hypothesis_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "qoiArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "corroboration_gaps", "circularity_flags", "deception_flags"],
+      "properties": {
+        "technique": { "const": "quality-of-info" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "overall_quality": { "type": "string", "enum": ["high", "moderate", "low"] },
+        "source_assessments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["evidence_ref", "grade_summary", "note"],
+            "properties": {
+              "evidence_ref": { "type": "string", "minLength": 1 },
+              "grade_summary": { "type": "string", "minLength": 1 },
+              "note": { "type": "string", "minLength": 1, "maxLength": 240 }
+            }
+          }
+        },
+        "corroboration_gaps": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "circularity_flags": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["evidence_ref", "derived_from_ref", "note"],
+            "properties": {
+              "evidence_ref": { "type": "string", "minLength": 1 },
+              "derived_from_ref": { "type": "string", "minLength": 1 },
+              "note": { "type": "string", "minLength": 1, "maxLength": 240 }
+            }
+          }
+        },
+        "deception_flags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "achArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "hypotheses"],
+      "anyOf": [
+        {
+          "required": ["evidence_matrix"],
+          "properties": { "evidence_matrix": { "minItems": 1 } }
+        },
+        {
+          "required": ["workpaper_ref"],
+          "properties": { "workpaper_ref": { "type": "string", "minLength": 1 } }
+        }
+      ],
+      "properties": {
+        "technique": { "const": "ach" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "leading_hypothesis_id": { "type": ["string", "null"] },
+        "diagnostic_summary": { "type": ["string", "null"], "maxLength": 400 },
+        "sensitivity": { "$ref": "#/$defs/achSensitivity" },
+        "hypotheses": {
+          "type": "array",
+          "minItems": 2,
+          "contains": {
+            "type": "object",
+            "required": ["is_null_or_alternative"],
+            "properties": {
+              "is_null_or_alternative": { "const": true }
+            }
+          },
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "is_null_or_alternative", "inconsistency_score"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 },
+              "is_null_or_alternative": { "type": "boolean" },
+              "inconsistency_score": { "type": "number", "minimum": 0 }
+            }
+          }
+        },
+        "evidence_matrix": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/achMatrixRow" }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "kacArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "assumptions"],
+      "properties": {
+        "technique": { "const": "kac" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "assumptions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "statement", "fragility", "status", "impact_if_wrong"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "statement": { "type": "string", "minLength": 1 },
+              "fragility": { "type": "string", "enum": ["low", "medium", "high"] },
+              "status": {
+                "type": "string",
+                "enum": ["unverified", "validated", "challenged", "invalidated"]
+              },
+              "impact_if_wrong": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "devilsAdvocacyArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "technique",
+        "target_hypothesis_id",
+        "counter_narrative",
+        "key_weaknesses",
+        "flip_condition"
+      ],
+      "properties": {
+        "technique": { "const": "devils-advocacy" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "target_hypothesis_id": { "type": "string", "minLength": 1 },
+        "counter_narrative": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "key_weaknesses": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "flip_condition": { "type": "string", "minLength": 1 },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "indicatorsSignpostsArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "signposts"],
+      "properties": {
+        "technique": { "const": "indicators-signposts" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "signposts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "observable", "direction"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "observable": { "type": "string", "minLength": 1 },
+              "direction": {
+                "type": "string",
+                "enum": ["strengthens", "weakens", "invalidates"]
+              },
+              "target_hypothesis_id": {
+                "type": ["string", "null"],
+                "description": "Target ID for this signpost: ACH hypothesis ID, scenario ID, KAC assumption ID, artifact_id (cluster-diamond, chronology, or deception-check), or (when a cluster-diamond artifact is present) its relationship_hypothesis enum values."
+              },
+              "query_or_monitor_ref": {
+                "type": ["string", "null"],
+                "description": "Optional monitoring query or feed URI. Omit or set null unless the user has configured or specified a monitoring tool or feed."
+              },
+              "status": {
+                "type": "string",
+                "enum": ["planned", "watching", "triggered", "expired"]
+              },
+              "owner": {
+                "type": ["string", "null"]
+              },
+              "action_if_triggered": {
+                "type": ["string", "null"],
+                "maxLength": 240
+              }
+            }
+          }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "diamondVertex": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alignment", "evidence_refs", "note"],
+      "properties": {
+        "alignment": {
+          "type": "string",
+          "enum": ["match", "partial", "divergent", "unknown"]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "clusterDiamondArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "subject_ref", "relationship_hypothesis", "vertices"],
+      "properties": {
+        "technique": { "const": "cluster-diamond" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "subject_ref": { "type": "string", "minLength": 1 },
+        "compared_against": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "relationship_hypothesis": {
+          "type": "string",
+          "enum": [
+            "single-cluster",
+            "handoff-iab-to-affiliate",
+            "shared-tooling-or-quartermaster",
+            "cluster-merge",
+            "cluster-split",
+            "distinct-actors",
+            "unresolved"
+          ]
+        },
+        "diagnostic_summary": { "type": ["string", "null"], "maxLength": 400 },
+        "vertices": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["adversary", "capability", "infrastructure", "victim"],
+          "properties": {
+            "adversary": { "$ref": "#/$defs/diamondVertex" },
+            "capability": { "$ref": "#/$defs/diamondVertex" },
+            "infrastructure": { "$ref": "#/$defs/diamondVertex" },
+            "victim": { "$ref": "#/$defs/diamondVertex" }
+          }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "scenarioForesightArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "drivers", "scenarios"],
+      "properties": {
+        "technique": { "const": "scenario-foresight" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "drivers": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "scenarios": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "framing", "preconditions", "implications"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 },
+              "framing": {
+                "type": "string",
+                "enum": ["baseline", "plausible-alternative", "wildcard"]
+              },
+              "preconditions": { "type": "string", "minLength": 1, "maxLength": 240 },
+              "implications": { "type": "string", "minLength": 1, "maxLength": 240 },
+              "evidence_refs": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "isoDatePrefix": {
+      "type": "string",
+      "pattern": "^\\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)?)?)?)?$"
+    },
+    "isoDateOrUnknown": {
+      "type": "string",
+      "pattern": "^(\\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)?)?)?)?|unknown)$"
+    },
+    "chronologyEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "event_time", "event", "evidence_refs"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "event_time": { "$ref": "#/$defs/isoDateOrUnknown" },
+        "event_time_end": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/isoDatePrefix" }
+          ]
+        },
+        "time_precision": {
+          "type": "string",
+          "enum": ["exact", "day", "month", "quarter", "year", "approximate", "unknown"]
+        },
+        "reported_at": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/isoDatePrefix" }
+          ]
+        },
+        "actor_or_phase": { "type": ["string", "null"], "maxLength": 80 },
+        "event": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "evidence_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "lag_note": { "type": ["string", "null"], "maxLength": 200 }
+      }
+    },
+    "chronologyArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["technique", "events"],
+      "properties": {
+        "technique": { "const": "chronology" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "time_basis": {
+          "type": "string",
+          "enum": ["utc", "date-only", "mixed-precision"]
+        },
+        "diagnostic_summary": { "type": ["string", "null"], "maxLength": 400 },
+        "events": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/chronologyEvent" }
+        },
+        "timeline_gaps": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "deceptionDimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rating", "evidence_refs", "note"],
+      "properties": {
+        "rating": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "unknown"]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "note": { "type": "string", "minLength": 1, "maxLength": 240 }
+      }
+    },
+    "deceptionMom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["motive", "opportunity", "means"],
+      "properties": {
+        "motive": { "$ref": "#/$defs/deceptionDimension" },
+        "opportunity": { "$ref": "#/$defs/deceptionDimension" },
+        "means": { "$ref": "#/$defs/deceptionDimension" }
+      }
+    },
+    "deceptionCheckArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "technique",
+        "subject",
+        "overall_deception_likelihood",
+        "mom",
+        "pop",
+        "moses",
+        "eve"
+      ],
+      "properties": {
+        "technique": { "const": "deception-check" },
+        "artifact_id": { "type": "string", "minLength": 1 },
+        "executed_by": { "type": "string", "minLength": 1 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "overall_deception_likelihood": {
+          "type": "string",
+          "enum": ["low", "moderate", "high", "unknown"]
+        },
+        "diagnostic_summary": { "type": ["string", "null"], "maxLength": 400 },
+        "mom": { "$ref": "#/$defs/deceptionMom" },
+        "pop": { "$ref": "#/$defs/deceptionDimension" },
+        "moses": { "$ref": "#/$defs/deceptionDimension" },
+        "eve": { "$ref": "#/$defs/deceptionDimension" },
+        "indicators_of_deception": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "workpaper_ref": { "$ref": "#/$defs/relativeRef" }
+      }
+    },
+    "satArtifact": {
+      "oneOf": [
+        { "$ref": "#/$defs/qoiArtifact" },
+        { "$ref": "#/$defs/achArtifact" },
+        { "$ref": "#/$defs/kacArtifact" },
+        { "$ref": "#/$defs/devilsAdvocacyArtifact" },
+        { "$ref": "#/$defs/indicatorsSignpostsArtifact" },
+        { "$ref": "#/$defs/clusterDiamondArtifact" },
+        { "$ref": "#/$defs/scenarioForesightArtifact" },
+        { "$ref": "#/$defs/chronologyArtifact" },
+        { "$ref": "#/$defs/deceptionCheckArtifact" }
+      ]
+    },
+    "linkEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationship", "target_type", "target_id"],
+      "properties": {
+        "relationship": {
+          "type": "string",
+          "enum": [
+            "supported_by",
+            "contradicts",
+            "depends_on",
+            "supersedes",
+            "challenges",
+            "refines"
+          ]
+        },
+        "target_type": {
+          "type": "string",
+          "enum": [
+            "assessment",
+            "evidence",
+            "assumption",
+            "stix_object",
+            "tip_entity",
+            "external_uri"
+          ]
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": ["string", "null"]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "target_type": { "const": "assumption" }
+            },
+            "required": ["target_type"]
+          },
+          "then": {
+            "properties": {
+              "target_id": { "pattern": "#" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target_type": { "const": "external_uri" }
+            },
+            "required": ["target_type"]
+          },
+          "then": {
+            "properties": {
+              "target_id": { "pattern": "://" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target_type": { "const": "stix_object" }
+            },
+            "required": ["target_type"]
+          },
+          "then": {
+            "properties": {
+              "target_id": {
+                "pattern": "^(stix://.+|[a-z][a-z0-9-]{1,249}--[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "reviewVerification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verified_evidence_refs",
+        "reviewed_assumption_ids"
+      ],
+      "properties": {
+        "verified_evidence_refs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "reviewed_assumption_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "alternative_considered": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300
+        },
+        "unanchored_review": {
+          "type": "boolean"
+        },
+        "blind_mode": {
+          "type": "string",
+          "enum": ["strict", "light", "none"]
+        }
+      }
+    },
+    "reviewEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "review_id",
+        "reviewer",
+        "reviewed_at",
+        "decision",
+        "rationale"
+      ],
+      "properties": {
+        "review_id": { "type": "string", "minLength": 1 },
+        "reviewer": { "type": "string", "minLength": 1 },
+        "reviewed_at": { "type": "string", "format": "date-time" },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "endorse",
+            "amend",
+            "reject",
+            "defer",
+            "supersede",
+            "retract",
+            "flag-needs-review",
+            "claim-review"
+          ]
+        },
+        "verification": {
+          "$ref": "#/$defs/reviewVerification"
+        },
+        "changes_made": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "cell_overrides": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "assumption_overrides": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "rationale": { "type": "string", "minLength": 1 },
+        "audit_hash": {
+          "type": ["string", "null"],
+          "pattern": "^sha256:[0-9a-fA-F]{64}$",
+          "description": "Optional chained SHA-256 digest over assessment_id, version, ai_judgment, prior audit_hash, and review fields."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": { "enum": ["endorse", "amend"] }
+            },
+            "required": ["decision"]
+          },
+          "then": {
+            "required": ["verification"]
+          }
+        }
+      ]
+    },
+    "teamGovernanceModule": {
+      "type": "object",
+      "description": "Opt-in Module 3 (team-governance).",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "owner": { "type": "string", "minLength": 1 },
+        "required_reviewers": { "type": "integer", "minimum": 1 },
+        "dissemination_clearance": {
+          "type": "string",
+          "enum": [
+            "internal-draft",
+            "team-internal",
+            "org-wide",
+            "external-tlp-amber",
+            "external-tlp-amber-strict",
+            "external-tlp-green",
+            "external-tlp-clear",
+            "tlp-red"
+          ]
+        },
+        "review_sla": { "type": "string", "minLength": 1 },
+        "review_by": { "type": ["string", "null"], "format": "date-time" },
+        "blind_audit_sample": { "type": "boolean" },
+        "escalation_trigger": { "type": ["string", "null"] }
+      }
+    },
+    "interopModule": {
+      "type": "object",
+      "description": "Opt-in Module 4 (interop-stix-prov).",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "external_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source_name"],
+            "properties": {
+              "source_name": { "type": "string", "minLength": 1 },
+              "url": { "type": "string", "minLength": 1 },
+              "external_id": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "stix_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,249}--[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "prov_bundle_uri": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

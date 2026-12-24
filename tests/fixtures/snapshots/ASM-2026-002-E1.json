@@ -1,0 +1,22 @@
+{
+  "snapshot_for": "ASM-2026-002#E1",
+  "source_ref": "stix://malware--3a1b8f00-1122-4333-8444-5566778899aa",
+  "captured_at": "2026-12-20T21:10:00Z",
+  "sample_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "binary_comparison": {
+    "reference_family": "UNC4821_CustomLoader_2025",
+    "code_similarity_pct": 82.4,
+    "matching_functions": 37,
+    "total_functions": 45,
+    "shared_routines": [
+      "config_xor_unpack_v3",
+      "named_pipe_beacon_mux",
+      "indirect_syscall_resolver"
+    ],
+    "divergent_elements": [
+      "Uses commercial packer wrapper not seen in 2025 UNC4821 builds",
+      "Stripped debug strings except forged-looking PDB timestamp"
+    ],
+    "caveat": "Code similarity establishes shared lineage or reused source; does not by itself rule out leaked builder usage."
+  }
+}

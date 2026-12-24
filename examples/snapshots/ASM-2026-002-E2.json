@@ -1,0 +1,24 @@
+{
+  "snapshot_for": "ASM-2026-002#E2",
+  "source_type": "primary_vendor_blog",
+  "publisher": "Google Threat Intelligence Group (GTIG) / Mandiant",
+  "title": "BRICKSTORM Espionage Campaign (UNC5221)",
+  "url": "https://cloud.google.com/blog/topics/threat-intelligence/brickstorm-espionage-campaign",
+  "published_at": "2025-09-24",
+  "key_observations": [
+    "UNC5221, a suspected PRC-nexus cyber espionage cluster, conducted stealthy long-term intrusions targeting unmonitored edge/network appliances and VMware vCenter/ESXi environments.",
+    "Primary targeted verticals included legal services, SaaS providers, business process outsourcers (BPOs), and technology organizations.",
+    "Relied on the Go-based BRICKSTORM backdoor tailored for appliances and hypervisors lacking traditional EDR telemetry.",
+    "Used persistence techniques including modifying startup scripts and masquerading processes (such as vami-httpd) on VMware appliances.",
+    "Achieved an average dwell time of 393 days inside victim environments prior to detection.",
+    "Mandiant published a BRICKSTORM indicator scanner script on GitHub and VMware vCenter hardening guidance to compensate for thin EDR coverage."
+  ],
+  "indicators_or_artifacts": {
+    "cluster": "UNC5221",
+    "malware": "BRICKSTORM (Go-based appliance/hypervisor backdoor)",
+    "target_platforms": ["VMware vCenter", "VMware ESXi", "Network/edge appliances"],
+    "avg_dwell_time_days": 393,
+    "persistence_masquerade": "vami-httpd and modified startup scripts"
+  },
+  "caveat": "Baseline profile of UNC5221 focuses on Go-based BRICKSTORM and appliance/vCenter persistence; does not cite Dell RecoverPoint CVE-2026-22769 or C# AOT GRIMBOLT."
+}

@@ -1,0 +1,300 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-004",
+  "version": 1,
+  "status": "collection-gap",
+  "tier": 2,
+  "created_at": "2026-01-15T10:30:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "campaign-clustering",
+    "statement": "UNC6040-to-UNC6240 handoff vs. single-actor merge remains unresolved pending operator, infrastructure, and payment pivots.",
+    "narrative": "UNC6040 uses IT-helpdesk vishing to get users to authorize malicious Salesforce OAuth Connected Apps (initially modified Data Loader apps such as 'My Ticket Portal' and later custom exfil tools [E1]), exploiting zero native Salesforce flaws [E3]. Months later, separately tracked UNC6240 contacts victim personnel demanding BTC within 72 hours under the 'ShinyHunters' brand (shinycorp@tuta[.]com, shinygroup@tuta[.]com) with DLS threats [E2]. Because public reporting lacks operator comms, wallet linkage, or shared C2 [E1, E2], analytic synthesis is halted as a collection gap rather than prematurely merging or splitting the clusters.",
+    "scope": "Salesforce SaaS OAuth vishing and delayed ShinyHunters-branded extortion",
+    "timeframe": "2025-Q2 to 2026-Q1",
+    "question": "Should Salesforce vishing/Data Loader intrusion cluster UNC6040 and delayed 'ShinyHunters' extortion cluster UNC6240 be merged as a single threat actor or tracked separately as an access-broker-to-extortion handoff?"
+  },
+  "decision_context": {
+    "consumers": [
+      "incident-response",
+      "threat-intel-platform",
+      "detection-engineering"
+    ],
+    "decision_at_stake": "Determine whether to merge UNC6040 and UNC6240 into one TIP actor profile and unified IR/detection workflow, or track separately as an access-broker-to-extortion handoff.",
+    "decision_differential": "high",
+    "if_leading_holds": "Track UNC6040 and UNC6240 separately; add delayed extortion readiness, brand-agnostic DLS monitoring, and broker-handoff hunting.",
+    "if_alternative_holds": "Merge into one intrusion set; unify attribution metrics, post-vishing extortion escalation, and single-actor detection/blocking rules.",
+    "interim_posture": "Restrict Salesforce Connected App OAuth grants via allow-listing, enforce IP/session limits on Data Loader, and alert on anomalous bulk queries while attribution gaps CG1-CG3 remain open."
+  },
+  "collection_gaps": [
+    {
+      "id": "CG1",
+      "gap": "Missing passive DNS, TLS certificate, hosting ASN, and cryptocurrency wallet clustering linking UNC6040 exfiltration infrastructure to UNC6240 Tuta accounts or DLS hosts.",
+      "resolves": [
+        "D1",
+        "A1"
+      ],
+      "priority": "high"
+    },
+    {
+      "id": "CG2",
+      "gap": "No corroborated private operator communications, shared handles, or third-party incident linkages confirming or refuting shared operators across GTIG clusters.",
+      "resolves": [
+        "D1",
+        "A1"
+      ],
+      "priority": "high"
+    },
+    {
+      "id": "CG3",
+      "gap": "Need victim-side Salesforce OAuth audit and bulk-query logs comparing exact exfiltrated objects/timestamps against data samples claimed in UNC6240 extortion notices.",
+      "resolves": [
+        "D1",
+        "A1"
+      ],
+      "priority": "medium"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/cost-of-a-call-voice-phishing-data-extortion",
+      "summary": "UNC6040 conducts IT-helpdesk vishing so victims authorize malicious Salesforce OAuth Connected Apps (modified Data Loader disguised as 'My Ticket Portal', later custom exfil apps/Python scripts) for bulk data theft.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-004-E1.json",
+      "content_hash": "sha256:766f981ab0c6db63f6edab9b85f0adc6a77e96632ad83163ea79e46f740c4a8d",
+      "captured_at": "2026-01-15T10:15:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Primary incident-response vendor reporting (GTIG); snapshot captured locally."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/cost-of-a-call-voice-phishing-data-extortion#unc6240",
+      "summary": "Months after initial data theft, separately tracked UNC6240 contacts victims via email or phone claiming the 'ShinyHunters' brand (shinycorp@tuta[.]com, shinygroup@tuta[.]com), issuing 72-hour BTC extortion demands and DLS threats.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "derived_from": [],
+        "deception_risk": "medium",
+        "notes": "Same GTIG report as E1 covering distinct extortion phase; claimed 'ShinyHunters' brand carries spoofing/reuse risk."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6040-proactive-hardening-recommendations",
+      "summary": "Companion GTIG hardening guidance confirms incidents exploited zero native Salesforce software vulnerabilities, relying solely on social engineering authorized users into granting OAuth access.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Companion GTIG hardening blog from same publisher; no independent vendor confirmation cited."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": null,
+      "analytic_confidence": null,
+      "confidence_rationale": "Synthesis halted at collection-gap pending CG1-CG3 pivots. Public evidence shows shared victims and sequential timing but lacks operator communications, payment-wallet linkage, or shared infrastructure needed to separate an access-broker handoff from delayed self-monetization."
+    },
+    "effective_judgment": {
+      "estimative_probability": null,
+      "analytic_confidence": null,
+      "confidence_rationale": "Unreviewed AI collection-gap halt; no probability or confidence assigned pending pivot resolution.",
+      "set_by": "ai-unreviewed"
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:cti-assess/v0.1.0",
+    "skill_chain": [
+      "quality-of-info",
+      "cluster-diamond",
+      "chronology",
+      "kac"
+    ],
+    "routing_rationale": "Routed quality-of-info (OSINT/vendor blog), cluster-diamond (merge/split & threat actor handoff), chronology (multi-month lag separation), and kac (fragile lag/ID premise). Skipped ACH because threat actor handoff vs. single-team merge violates mutual exclusivity; halted pre-synthesis on collection gaps.",
+    "input_refs": [
+      "https://cloud.google.com/blog/topics/threat-intelligence/cost-of-a-call-voice-phishing-data-extortion",
+      "https://cloud.google.com/blog/topics/threat-intelligence/unc6040-proactive-hardening-recommendations"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "artifact_id": "QOI1",
+      "executed_by": "skill:cti-sat-quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary / B2",
+          "note": "First-hand GTIG IR reporting with snapshot backing; strong on initial OAuth vishing TTPs."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "primary / B2",
+          "note": "Same GTIG report covering delayed extortion; self-claimed 'ShinyHunters' persona is unverified."
+        },
+        {
+          "evidence_ref": "E3",
+          "grade_summary": "primary / B2",
+          "note": "Companion GTIG hardening blog confirming zero native Salesforce CVEs exploited."
+        }
+      ],
+      "corroboration_gaps": [
+        "All external observations (E1-E3) originate from a single vendor publisher (GTIG) without independent secondary telemetry.",
+        "No public source discloses operator communications, cryptocurrency wallet clustering, or shared C2 linking UNC6040 and UNC6240."
+      ],
+      "circularity_flags": [],
+      "deception_flags": [
+        "Claimed 'ShinyHunters' brand in UNC6240 extortion notices (E2) could be reused, franchised, or spoofed by unaffiliated extortionists."
+      ]
+    },
+    {
+      "technique": "cluster-diamond",
+      "artifact_id": "D1",
+      "executed_by": "skill:cti-sat-clustering",
+      "subject_ref": "UNC6040",
+      "compared_against": [
+        "UNC6240"
+      ],
+      "relationship_hypothesis": "handoff-iab-to-affiliate",
+      "diagnostic_summary": "Victims match sequentially across UNC6040 OAuth theft and UNC6240 extortion, while observed capabilities diverge and adversary/infrastructure overlap remain unknown. Tentative handoff framing only; cluster merge or split is blocked pending CG1-CG3 pivots.",
+      "vertices": {
+        "adversary": {
+          "alignment": "unknown",
+          "evidence_refs": [
+            "E1",
+            "E2"
+          ],
+          "note": "GTIG assigns separate IDs (UNC6040 vs. UNC6240); no operator comms, handles, or payment-wallet links disclosed publicly. Claimed 'ShinyHunters' brand may be reused."
+        },
+        "capability": {
+          "alignment": "divergent",
+          "evidence_refs": [
+            "E1",
+            "E2",
+            "E3"
+          ],
+          "note": "UNC6040 performs vishing, OAuth Data Loader/Python bulk exfil with zero SaaS CVEs; UNC6240 conducts email/phone BTC extortion and DLS prep."
+        },
+        "infrastructure": {
+          "alignment": "unknown",
+          "evidence_refs": [
+            "E2"
+          ],
+          "note": "UNC6240 uses Tuta email accounts (shinycorp/shinygroup@tuta[.]com); no shared C2, hosting ASNs, or TLS overlap with UNC6040 OAuth/exfil infra is public."
+        },
+        "victim": {
+          "alignment": "match",
+          "evidence_refs": [
+            "E1",
+            "E2"
+          ],
+          "note": "UNC6240 targets the same multinational victim organizations whose corporate Salesforce tenants experienced UNC6040 OAuth data theft months earlier."
+        }
+      }
+    },
+    {
+      "technique": "chronology",
+      "artifact_id": "CHR1",
+      "executed_by": "skill:cti-sat-chronology",
+      "time_basis": "mixed-precision",
+      "diagnostic_summary": "Public reporting documents a multi-month interval between UNC6040 Salesforce OAuth theft and UNC6240 extortion outreach, but exact victim-level start/end timestamps are omitted from OSINT summaries.",
+      "events": [
+        {
+          "id": "T1",
+          "event_time": "2025",
+          "event_time_end": null,
+          "time_precision": "quarter",
+          "reported_at": "2025",
+          "actor_or_phase": "initial-access-and-exfil",
+          "event": "UNC6040 conducts helpdesk vishing to authorize malicious Salesforce OAuth Connected Apps and bulk-exfiltrate tenant data without exploiting native flaws.",
+          "evidence_refs": [
+            "E1",
+            "E3"
+          ],
+          "lag_note": "Exact intrusion dates per victim are not disclosed in the summarized OSINT excerpt."
+        },
+        {
+          "id": "T2",
+          "event_time": "2025",
+          "event_time_end": "2026",
+          "time_precision": "approximate",
+          "reported_at": "2026-01-15",
+          "actor_or_phase": "delayed-extortion",
+          "event": "Months after initial data theft, separately tracked UNC6240 contacts victim staff under the 'ShinyHunters' label with 72-hour BTC extortion demands.",
+          "evidence_refs": [
+            "E2"
+          ],
+          "lag_note": "Multi-month interval reported between data exfiltration and extortion demand; exact day-level dates withheld."
+        },
+        {
+          "id": "T3",
+          "event_time": "2026-01-15",
+          "event_time_end": null,
+          "time_precision": "day",
+          "reported_at": "2026-01-15",
+          "actor_or_phase": "assessment-triage",
+          "event": "Ashlar triage reviews the GTIG report and companion hardening guidance with no public wallet, C2, or operator overlap data available.",
+          "evidence_refs": [
+            "E1",
+            "E2",
+            "E3"
+          ],
+          "lag_note": null
+        }
+      ],
+      "timeline_gaps": [
+        "Exact duration between UNC6040 OAuth bulk-query exfiltration and UNC6240 extortion outreach is reported only as 'months' without victim-level timestamps.",
+        "No intermediate observations document data transfer, broker sale, or staging between T1 and T2."
+      ]
+    },
+    {
+      "technique": "kac",
+      "artifact_id": "KAC1",
+      "executed_by": "skill:cti-sat-kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Multi-month lag and distinct GTIG IDs reflect separate operators, not one team.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "If UNC6040 and UNC6240 share operators performing delayed monetization, TIP tracking should merge (single-cluster/cluster-merge), unifying IR playbooks and raising immediate post-vishing extortion readiness."
+        }
+      ]
+    }
+  ],
+  "reviews": []
+}

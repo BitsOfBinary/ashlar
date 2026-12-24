@@ -1,0 +1,242 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-T03",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 3,
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "attribution",
+    "title": "High-stakes Tier 3 ACH assessment title (replace)",
+    "statement": "Cluster Alpha represents a distinct intrusion set reusing a shared loader pipeline.",
+    "narrative": "Primary reporting documents the loader deployment [E1], while an independent report shows different infrastructure lineage [E2].",
+    "scope": "Global enterprise edge appliances",
+    "timeframe": "2026-Q1",
+    "question": "Is Cluster Alpha direct continuation of Actor X, shared-tooling reuse, or an unrelated actor?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response",
+      "executive-risk"
+    ],
+    "decision_at_stake": "Whether to merge Cluster Alpha into Actor X tracking and escalation playbooks.",
+    "decision_differential": "high",
+    "if_leading_holds": "Maintain separate cluster tracking while sharing loader-level detections.",
+    "if_alternative_holds": "Consolidate tracking under Actor X and retrofit historical hunt packages."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://example.org/primary-report",
+      "observation_kind": "osint-report",
+      "summary": "Primary incident report detailing loader artifacts on compromised appliances.",
+      "snapshot_ref": null,
+      "content_hash": null,
+      "captured_at": null,
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "independent_of": [
+          "E2"
+        ],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Direct incident telemetry from vendor IR team."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://example.net/second-independent-report",
+      "observation_kind": "osint-report",
+      "summary": "Second independent report observing separate C2 lineage and victimology, with loader build metadata matching the shared pipeline.",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "corroborated",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 3,
+          "code": "B3"
+        },
+        "independent_of": [
+          "E1"
+        ],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Independent second-vendor observation."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "ACH shows a close call across limited evidence; run recalc-ach after populating real rows."
+    },
+    "effective_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Pending human audit.",
+      "set_by": "ai-unreviewed"
+    },
+    "ai_signal": {
+      "salience": null,
+      "raw_score": null,
+      "scale_note": "Machine score only; not analytic confidence."
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolved_by": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:template:tier3",
+    "model": null,
+    "prompt_or_workflow_ref": null,
+    "prompt_template_hash": null,
+    "skill_chain": [
+      "quality-of-info",
+      "ach",
+      "kac",
+      "devils-advocacy",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Tier 3 high-differential attribution with mutually exclusive hypotheses; selected full ACH suite.",
+    "input_refs": []
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary (B2)",
+          "note": "Direct vendor IR telemetry detailing loader artifacts; verify primary hashes before escalation."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "corroborated (B3)",
+          "note": "Independent second-vendor observation of separate C2 lineage and matching build metadata."
+        }
+      ],
+      "corroboration_gaps": [
+        "No shared C2 certificates or registrar records published."
+      ],
+      "circularity_flags": [],
+      "deception_flags": []
+    },
+    {
+      "technique": "ach",
+      "leading_hypothesis_id": "H1",
+      "diagnostic_summary": "Placeholder template matrix; replace rows and run cti_assess.py recalc-ach <file>.",
+      "hypotheses": [
+        {
+          "id": "H1",
+          "label": "Shared tooling across distinct cluster",
+          "is_null_or_alternative": false,
+          "inconsistency_score": 0
+        },
+        {
+          "id": "H2",
+          "label": "Direct Actor X continuation",
+          "is_null_or_alternative": false,
+          "inconsistency_score": 5
+        },
+        {
+          "id": "H3",
+          "label": "Unrelated opportunistic reuse (Null)",
+          "is_null_or_alternative": true,
+          "inconsistency_score": 2
+        }
+      ],
+      "sensitivity": {
+        "score_margin": 2,
+        "runner_up_hypothesis_id": "H3",
+        "close_call": true,
+        "pivotal_evidence_refs": [
+          "E1",
+          "E2"
+        ],
+        "pivotal_independence_groups": [
+          "vendor-2"
+        ]
+      },
+      "evidence_matrix": [
+        {
+          "evidence_ref": "E1",
+          "weight": "high",
+          "independence_group": "vendor-1",
+          "scores": {
+            "H1": "C",
+            "H2": "I",
+            "H3": "N"
+          },
+          "ai_reasoning": "Loader deployment aligns with H1; inconsistent with direct Actor X norms."
+        },
+        {
+          "evidence_ref": "E2",
+          "weight": "medium",
+          "independence_group": "vendor-2",
+          "scores": {
+            "H1": "C",
+            "H2": "I",
+            "H3": "I"
+          },
+          "ai_reasoning": "Shared loader build metadata aligns with H1; separate C2 lineage weakens direct Actor X (H2) and unrelated reuse (H3)."
+        }
+      ]
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Loader binaries cannot be cheaply obtained outside a shared quartermaster pipeline.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "Strengthens H3 (unrelated opportunistic reuse)."
+        }
+      ]
+    },
+    {
+      "technique": "devils-advocacy",
+      "target_hypothesis_id": "H1",
+      "counter_narrative": "Actor X could deliberately segregate C2 infrastructure while continuing identical operations.",
+      "key_weaknesses": [
+        "Limited public visibility into C2 registration patterns."
+      ],
+      "flip_condition": "Independent telemetry links Cluster Alpha C2 directly to Actor X infrastructure."
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Second independent victim set exhibits matching TLS fingerprints and registrar accounts.",
+          "direction": "invalidates",
+          "target_hypothesis_id": "H1",
+          "status": "planned",
+          "owner": null,
+          "action_if_triggered": "Re-open merge decision between Cluster Alpha and Actor X."
+        }
+      ]
+    }
+  ],
+  "collection_gaps": [],
+  "links": [],
+  "reviews": []
+}

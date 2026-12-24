@@ -1,0 +1,25 @@
+{
+  "snapshot_for": "ASM-2026-002#E1",
+  "source_type": "primary_vendor_blog",
+  "publisher": "Google Threat Intelligence Group (GTIG) / Mandiant",
+  "title": "UNC6201 Exploiting Dell RecoverPoint for Virtual Machines Zero-Day",
+  "url": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day",
+  "published_at": "2026-02",
+  "key_observations": [
+    "Suspected PRC-nexus threat cluster UNC6201 actively exploited CVE-2026-22769 (CVSS v3.1 10.0 hardcoded-credential vulnerability in Dell RecoverPoint for Virtual Machines) as a zero-day since at least mid-2024.",
+    "Exploitation yielded root-level access to underlying backup/disaster-recovery appliance operating systems for persistent foothold and lateral movement.",
+    "Deployed multiple backdoors/malware families including BRICKSTORM, SLAYSTYLE, and a novel C# backdoor tracked as GRIMBOLT.",
+    "Starting around September 2025, UNC6201 began transitioning away from older BRICKSTORM binaries to GRIMBOLT, compiled with native Ahead-of-Time (AOT) compilation for resource-constrained appliances and to complicate static analysis.",
+    "Pivoted stealthily into VMware virtualized infrastructure by creating unauthorized hidden virtual network interfaces ('Ghost NICs') on ESXi servers and using iptables for Single Packet Authorization (SPA).",
+    "GTIG/Mandiant explicitly noted 'notable overlaps' in tradecraft, tooling, and operational focus with UNC5221 while maintaining UNC6201 as a distinct cluster rather than merging them."
+  ],
+  "indicators_or_artifacts": {
+    "cve": "CVE-2026-22769",
+    "cvss": 10.0,
+    "target_product": "Dell RecoverPoint for Virtual Machines",
+    "malware_families": ["BRICKSTORM", "SLAYSTYLE", "GRIMBOLT"],
+    "grimbolt_characteristics": "C# native AOT-compiled backdoor observed from September 2025",
+    "esxi_tradecraft": ["Ghost NICs (hidden virtual network interfaces)", "iptables Single Packet Authorization (SPA)"]
+  },
+  "caveat": "Public report does not publish shared C2 infrastructure, cryptographic keys, or registrar records directly tying UNC6201 operations to historical UNC5221 infrastructure."
+}

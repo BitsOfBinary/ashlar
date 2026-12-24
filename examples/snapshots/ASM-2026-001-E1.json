@@ -1,0 +1,27 @@
+{
+  "snapshot_for": "ASM-2026-001#E1",
+  "source_type": "primary_vendor_blog",
+  "publisher": "ESET Research (WeLiveSecurity)",
+  "authors": ["Anton Cherepanov", "Peter Strýček"],
+  "title": "PromptLock: First known AI-powered ransomware uncovered by ESET Research",
+  "url": "https://www.welivesecurity.com/en/ransomware/first-known-ai-powered-ransomware-uncovered-eset-research/",
+  "published_at": "2025-08-27",
+  "triage_window": "2025-08-28",
+  "key_observations": [
+    "Sample ('PromptLock') was uploaded to VirusTotal approximately 18 hours prior to ESET's publication.",
+    "Written in Golang; embeds hardcoded natural-language prompts that query a locally hosted LLM (gpt-oss:20b) via the Ollama API.",
+    "Dynamically generates Lua scripts at runtime for filesystem enumeration, sensitive data discovery, exfiltration staging, and encryption.",
+    "Cross-platform design targeting Windows, Linux, and macOS via interpreted Lua scripts.",
+    "Uses the lightweight SPECK 128-bit encryption algorithm (16-byte blocks) to overwrite target files.",
+    "Generated ransom note included a historic Bitcoin address historically associated with Satoshi Nakamoto.",
+    "Zero confirmed in-the-wild victim deployments or active incident response telemetry reported at disclosure; ESET assessed the sample appeared to be a proof-of-concept (PoC) or work-in-progress."
+  ],
+  "indicators_or_artifacts": {
+    "language": "Golang (orchestrator) + LLM-generated Lua",
+    "llm_backend": "Ollama API (gpt-oss:20b)",
+    "encryption": "SPECK 128-bit",
+    "target_platforms": ["Windows", "Linux", "macOS"],
+    "source_repository": "VirusTotal (single upload, no IR telemetry)"
+  },
+  "caveat": "Discovery reflects static/dynamic analysis of a VirusTotal upload rather than an observed intrusion; no victim organization or threat actor attribution confirmed as of 2025-08-28."
+}

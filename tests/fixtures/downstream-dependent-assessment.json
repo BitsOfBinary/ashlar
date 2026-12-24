@@ -1,0 +1,114 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-003",
+  "version": 1,
+  "status": "endorsed",
+  "tier": 2,
+  "created_at": "2026-12-20T22:30:00Z",
+  "updated_at": "2026-12-20T23:00:00Z",
+  "modules_enabled": [
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "exposure",
+    "statement": "Detection engineering should prioritize UNC4821-specific loader behavioral rules over broad RMM blocking for the Q4 ERP threat hunt.",
+    "narrative": "Because the Q4 intrusion is attributed to UNC4821's custom loader [E1] and internal telemetry shows high legitimate RMM baseline noise [E2], focused loader hunting yields better signal-to-noise than broad RMM restrictions.",
+    "scope": "Internal ERP environment; Detection Engineering sprint",
+    "timeframe": "2026-Q4",
+    "question": "Should Q4 detection engineering prioritize UNC4821 loader rules or broad RMM restrictions?"
+  },
+  "decision_context": {
+    "consumers": ["detection-engineering"],
+    "decision_at_stake": "Allocating Q4 hunt sprint engineering hours between narrow loader detections and broad RMM controls.",
+    "decision_differential": "high",
+    "if_leading_holds": "Ship focused UNC4821 loader behavioral rules with minimal IT disruption.",
+    "if_alternative_holds": "Invest in generic RMM allow-listing and browser-download monitoring despite higher IT coordination cost."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "internal://assessments/ASM-2026-002",
+      "observation_kind": "tip-entity",
+      "summary": "Attribution assessment linking the custom loader intrusion to UNC4821 (likely, moderate confidence).",
+      "verified_by_human": true
+    },
+    {
+      "id": "E2",
+      "source_ref": "internal://telemetry/edr-rmm-baseline-q4",
+      "observation_kind": "telemetry",
+      "summary": "Internal EDR baseline shows rising legitimate IT remote-support RMM usage across 14,000 endpoints.",
+      "verified_by_human": true
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Follows directly from ASM-2026-002 attribution and internal RMM noise baseline."
+    },
+    "effective_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Endorsed conditionally on ASM-2026-002#A1 holding; revisit if loader is shared commodity tooling.",
+      "set_by": "human-endorsed"
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "cti-hunt-prioritizer-v1",
+    "model": "example-reasoning-model-2026",
+    "prompt_or_workflow_ref": ".agents/skills/cti-assess/SKILL.md",
+    "prompt_template_hash": "sha256:4421a8e019c02026",
+    "skill_chain": [
+      "kac"
+    ],
+    "routing_rationale": "Downstream prioritization depends on upstream assumption ASM-2026-002#A1; ran KAC only to anchor operational fragility without duplicating ACH.",
+    "input_refs": [
+      "internal://assessments/ASM-2026-002",
+      "internal://telemetry/edr-rmm-baseline-q4"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Loader hunting remains sufficient if the actor is strictly UNC4821 rather than broad crimeware.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "Requires shifting DE effort to generic RMM and initial-access controls."
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "relationship": "depends_on",
+      "target_type": "assumption",
+      "target_id": "ASM-2026-002#A1",
+      "note": "Hunt prioritization assumes the custom loader is exclusive to UNC4821."
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-001",
+      "reviewer": "analyst:s.patel",
+      "reviewed_at": "2026-12-20T23:00:00Z",
+      "decision": "endorse",
+      "verification": {
+        "verified_evidence_refs": ["E1", "E2"],
+        "reviewed_assumption_ids": ["A1", "ASM-2026-002#A1"],
+        "alternative_considered": "Evaluated starting broad RMM allow-listing immediately regardless of attribution outcome.",
+        "unanchored_review": false
+      },
+      "changes_made": [],
+      "rationale": "Solid sprint recommendation while ASM-2026-002#A1 holds; linked explicitly for cascading re-evaluation."
+    }
+  ]
+}

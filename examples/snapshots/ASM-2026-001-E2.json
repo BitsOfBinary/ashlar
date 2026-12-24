@@ -1,0 +1,15 @@
+{
+  "snapshot_for": "ASM-2026-001#E2",
+  "source_type": "secondary_news_digest",
+  "title": "Trade-press amplification following ESET PromptLock disclosure",
+  "source_ref": "internal://digests/trade-press-promptlock-aug2025",
+  "observed_window": "2025-08-27 to 2025-08-28",
+  "derived_from_url": "https://www.welivesecurity.com/en/ransomware/first-known-ai-powered-ransomware-uncovered-eset-research/",
+  "key_observations": [
+    "Multiple security news outlets published headlines characterizing PromptLock as 'the world's first AI-powered ransomware threat' targeting Windows, Linux, and macOS.",
+    "Articles paraphrased ESET Research's technical description of Golang, Ollama (gpt-oss:20b), Lua script generation, and SPECK 128-bit encryption.",
+    "Zero independent victim reports, DFIR case studies, new binary hashes, C2 infrastructure, or actor-specific telemetry were added beyond ESET's VirusTotal sample analysis.",
+    "Nuance from ESET noting likely PoC/work-in-progress status and absence of wild deployments was frequently minimized in headlines and executive summaries."
+  ],
+  "circularity_note": "Direct downstream paraphrase of ESET WeLiveSecurity (ASM-2026-001#E1); contributes zero independent corroboration of an active campaign."
+}

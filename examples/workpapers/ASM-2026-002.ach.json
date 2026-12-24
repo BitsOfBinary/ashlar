@@ -1,0 +1,106 @@
+{
+  "assessment_id": "ASM-2026-002",
+  "technique": "ach",
+  "note": "Offloaded 9-row ACH evidence matrix (>8 rows) for UNC6201/GRIMBOLT vs. UNC5221/BRICKSTORM attribution.",
+  "evidence_matrix": [
+    {
+      "evidence_ref": "E1",
+      "weight": "high",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "CC",
+        "H2": "C",
+        "H3": "I"
+      },
+      "ai_reasoning": "In-place Sept 2025 shift from BRICKSTORM to native-AOT GRIMBOLT fits H1 evolution and H2 shared-pipeline refresh, but contradicts opportunistic leaked tooling (H3)."
+    },
+    {
+      "evidence_ref": "E2",
+      "weight": "medium",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "CC",
+        "H2": "C",
+        "H3": "I"
+      },
+      "ai_reasoning": "UNC5221's 393-day dwell and VMware/appliance focus align with H1 and plausible peer PRC targeting (H2), contradicting opportunistic reuse (H3)."
+    },
+    {
+      "evidence_ref": "E3",
+      "weight": "medium",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "C",
+        "H2": "C",
+        "H3": "I"
+      },
+      "ai_reasoning": "Sustained zero-day use of CVE-2026-22769 since mid-2024 fits state-nexus clusters (H1, H2) and conflicts with typical opportunistic exploitation (H3)."
+    },
+    {
+      "evidence_ref": "E4",
+      "weight": "medium",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "CC",
+        "H2": "C",
+        "H3": "II"
+      },
+      "ai_reasoning": "Custom ESXi Ghost NICs and iptables SPA strongly fit H1/H2 espionage craft and strongly contradict unrelated opportunistic operators (H3)."
+    },
+    {
+      "evidence_ref": "E5",
+      "weight": "medium",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "C",
+        "H2": "C",
+        "H3": "I"
+      },
+      "ai_reasoning": "Co-deploying SLAYSTYLE, BRICKSTORM, and GRIMBOLT fits either an expanding single suite (H1) or quartermaster bundle (H2), not isolated leak reuse (H3)."
+    },
+    {
+      "evidence_ref": "E6",
+      "weight": "low",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "N",
+        "H2": "CC",
+        "H3": "I"
+      },
+      "ai_reasoning": "Provisional UNC separation reflects vendor merge conservatism and is non-diagnostic against H1, strongly consistent with H2, and inconsistent with H3."
+    },
+    {
+      "evidence_ref": "E7",
+      "weight": "low",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "N",
+        "H2": "C",
+        "H3": "N"
+      },
+      "ai_reasoning": "Moving from Go BRICKSTORM to C# native-AOT GRIMBOLT fits a separate dev/quartermaster branch (H2) but is also plausible within one adapting team (H1)."
+    },
+    {
+      "evidence_ref": "E8",
+      "weight": "low",
+      "independence_group": "gtig-mandiant",
+      "scores": {
+        "H1": "N",
+        "H2": "C",
+        "H3": "C"
+      },
+      "ai_reasoning": "Omitted public C2, key, and registrar links are non-diagnostic absence-of-evidence against H1 and consistent with segregated H2/H3."
+    },
+    {
+      "evidence_ref": "E9",
+      "weight": "low",
+      "independence_group": "prc-ecosystem-baseline",
+      "scores": {
+        "H1": "N",
+        "H2": "CC",
+        "H3": "I"
+      },
+      "ai_reasoning": "DOJ PRC contractor indictments establish ecosystem base rate for shared supply (H2) without excluding H1; conflicts with uncontained leakage (H3)."
+    }
+  ]
+}

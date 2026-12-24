@@ -1,0 +1,159 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-003",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 2,
+  "created_at": "2026-02-20T18:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "exposure",
+    "statement": "Broad appliance and ESXi Ghost-NIC controls outperform narrow GRIMBOLT/BRICKSTORM signatures for Q1-Q2 hunting on EDR-blind hosts.",
+    "narrative": "Upstream ASM-2026-002 records a 0-0 tie (H1=0 vs. H2=0; realistic possibility, low confidence) between direct UNC5221 evolution and shared PRC-nexus tooling [E1]. Regardless of attribution, GTIG's UNC5221 baseline covers BRICKSTORM scanning, vCenter/ESXi hardening, vami-httpd masquerading, and startup edits [E2], while follow-on UNC6201 reporting notes a shift to C# native-AOT GRIMBOLT with ESXi Ghost NICs and iptables SPA [E3]. Because backup appliances and ESXi lack host EDR [E4], narrow binary signatures age poorly on blind endpoints. Broad hardening and Ghost-NIC hunting offer higher leverage, though single-vendor OSINT and unverified local inventory keep confidence low.",
+    "scope": "Internal virtualization, backup appliances, and ESXi detection/hardening sprint",
+    "timeframe": "2026-Q1 to 2026-Q2",
+    "question": "Should Q1 detection and hardening engineering prioritize narrow GRIMBOLT/BRICKSTORM malware signatures or broad unmonitored appliance and ESXi 'Ghost NIC' controls?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response"
+    ],
+    "decision_at_stake": "Allocate Q1-Q2 sprint capacity between narrow BRICKSTORM/GRIMBOLT binary IOC/YARA signatures versus broad appliance/vCenter/ESXi hardening and Ghost-NIC behavioral hunting.",
+    "decision_differential": "high",
+    "if_leading_holds": "Prioritize ESXi Ghost-NIC/SPA telemetry, vCenter hardening, vami-httpd masquerade checks, and indicator scanners; treat malware IOCs as secondary tripwires.",
+    "if_alternative_holds": "Focus sprint capacity on narrow BRICKSTORM/GRIMBOLT binary/YARA rules and known IOC sweeps, deferring broader appliance/ESXi visibility investments."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "internal://assessments/ASM-2026-002",
+      "summary": "Upstream ai-candidate ASM-2026-002 evaluates direct UNC5221 evolution versus distinct PRC-nexus shared tooling (0-0 tie on H1/H2) and notes shared tooling risk across both clusters.",
+      "observation_kind": "tip-entity",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "admiralty_grade": {
+          "reliability": "C",
+          "credibility": 3,
+          "code": "C3"
+        },
+        "derived_from": ["ASM-2026-002"],
+        "deception_risk": "low",
+        "notes": "Internal unreviewed ai-candidate assessment anchored to single-vendor GTIG/Mandiant OSINT reporting; links upstream assumption ASM-2026-002#A3."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/brickstorm-espionage-campaign",
+      "summary": "GTIG/Mandiant's UNC5221 report publishes a BRICKSTORM indicator scanner and VMware vCenter/ESXi hardening guidance addressing vami-httpd masquerading and modified startup scripts on EDR-thin hosts.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E2.json",
+      "content_hash": "sha256:41f03d53bd6019303c5293574ba87be5e904d0e683d3c3134d23aad5436eae08",
+      "captured_at": "2026-02-20T17:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Primary GTIG/Mandiant UNC5221 baseline report (ASM-2026-002-E2.json); shares vendor group GTIG with E3."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day",
+      "summary": "GTIG/Mandiant's UNC6201 report documents a shift from Go-based BRICKSTORM to C# native-AOT GRIMBOLT plus ESXi Ghost NICs and iptables SPA persistence.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T17:31:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Primary GTIG/Mandiant UNC6201 report (ASM-2026-002-E1.json); shares vendor group GTIG with E2."
+      }
+    },
+    {
+      "id": "E4",
+      "source_ref": "internal://telemetry/edr-appliance-coverage-gap",
+      "summary": "Illustrative internal baseline telemetry notes that Dell RecoverPoint / backup appliances and VMware ESXi hypervisors lack traditional host EDR agents, limiting process- and binary-level signature visibility.",
+      "observation_kind": "baseline-context",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "admiralty_grade": {
+          "reliability": "C",
+          "credibility": 3,
+          "code": "C3"
+        },
+        "deception_risk": "low",
+        "notes": "Illustrative internal sensor-coverage baseline (excluded from unique_source_count); validate exact appliance and hypervisor telemetry inventory during sprint kickoff."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Operational leverage holds across both tied ASM-2026-002 hypotheses (H1 and H2), reducing sensitivity to unresolved attribution. Confidence stays low because GTIG is a single vendor source (unique_source_count=1), ASM-2026-002 is an unreviewed ai-candidate, and local appliance/ESXi coverage gaps [E4] require inventory verification."
+    },
+    "effective_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Operational leverage holds across both tied ASM-2026-002 hypotheses (H1 and H2), reducing sensitivity to unresolved attribution. Confidence stays low because GTIG is a single vendor source (unique_source_count=1), ASM-2026-002 is an unreviewed ai-candidate, and local appliance/ESXi coverage gaps [E4] require inventory verification.",
+      "set_by": "ai-unreviewed"
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:cti-assess:v0.1.0",
+    "skill_chain": [
+      "kac"
+    ],
+    "routing_rationale": "Tier 2 operational prioritization anchored to upstream ASM-2026-002#A3. Ran KAC only to surface local sprint/sensor assumptions without duplicating upstream premise. Skipped ACH (no competing attribution claim), QoI (upstream ASM-2026-002 already graded GTIG OSINT), DA, and signposts.",
+    "input_refs": [
+      "internal://assessments/ASM-2026-002",
+      "snapshots/ASM-2026-002-E1.json",
+      "snapshots/ASM-2026-002-E2.json"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Internal backup appliances and ESXi hosts lack sufficient host-EDR visibility for binary signatures to achieve timely detection.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "If native ESXi/appliance telemetry or automated patching already closes blind spots, sprint effort shifts from broad visibility controls back toward targeted malware hunting."
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "relationship": "depends_on",
+      "target_type": "assumption",
+      "target_id": "ASM-2026-002#A3",
+      "note": "Broad ESXi/appliance hunting depends on Ghost-NIC and appliance persistence being repeatable tradecraft rather than an isolated one-off."
+    }
+  ],
+  "reviews": []
+}

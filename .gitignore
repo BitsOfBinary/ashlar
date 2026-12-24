@@ -1,0 +1,39 @@
+# Local working assessments, snapshots, workpapers, and L0 index.
+# Ignored by default so internal or TLP-restricted CTI records are not accidentally
+# committed to an Ashlar clone. If your team uses a private fork as its Git-tracked
+# archive, remove or comment out the line below.
+assessments/
+
+# Custom working directories: ignore sidecar artifacts while keeping locked reference suites
+**/snapshots/
+**/inputs/
+**/workpapers/
+**/index.jsonl
+!examples/snapshots/
+!examples/snapshots/**
+!examples/workpapers/
+!examples/workpapers/**
+!examples/index.jsonl
+!tests/fixtures/snapshots/
+!tests/fixtures/snapshots/**
+!tests/fixtures/workpapers/
+!tests/fixtures/workpapers/**
+
+# Local Obsidian vault settings and workspace state
+.obsidian/
+
+# Python bytecode, packaging, cache, and virtualenv directories
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.eggs/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+.DS_Store

@@ -1,0 +1,27 @@
+{
+  "snapshot_for": "ASM-2026-005#E1",
+  "source_type": "primary_vendor_blog",
+  "publisher": "Microsoft Threat Intelligence",
+  "title": "AI-driven, large-scale nation-state campaign using ARTEX enables supply chain compromise",
+  "url": "https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/",
+  "published_at": "2026-10-21",
+  "key_observations": [
+    "ARTEX is a Go-based agentic offensive framework (AOF) released open-source in July 2026 for authorized penetration testing (later restricted after widespread abuse).",
+    "Given a high-level target scope, ARTEX autonomously sets verifiable goals, invokes existing offensive/network tools, maps discovered systems via graphs, and loops back to pivot or remediate failures without constant human intervention.",
+    "Observed operating at machine speed—executing approximately 2,900 sign-in attempts per minute across more than 2,250 cloud tenants continuously.",
+    "China state-aligned actor Storm-0940 combined ARTEX with compromised credentials for multi-tenant ConnectWise Cloud Backup (former SkyKick) applications to abuse standing OAuth trust into customer Microsoft 365 environments.",
+    "Across multiple affected organizations (defense, government, tech, finance), timeline from initial target selection to privileged cloud access compressed to under 3 hours.",
+    "Follow-on AI-driven actions used Microsoft Graph for rapid internal reconnaissance, application credential modifications, and privilege adjustments for persistence.",
+    "Microsoft observed rapid cross-ecosystem adoption of ARTEX across Salt Typhoon, Crystal Typhoon, Storm-3358, Onyx Sleet, and Pearl Sleet.",
+    "Because ARTEX automates pre-existing pentest techniques, static IOCs are brittle; Microsoft emphasized high-velocity behavioral anomalies, Graph API change monitoring, and third-party OAuth permission auditing."
+  ],
+  "indicators_or_artifacts": {
+    "framework": "ARTEX (Go-based agentic offensive framework, July 2026)",
+    "primary_actor": "Storm-0940",
+    "other_adopting_actors": ["Salt Typhoon", "Crystal Typhoon", "Storm-3358", "Onyx Sleet", "Pearl Sleet"],
+    "spray_velocity": "~2,900 sign-ins/min across 2,250+ tenants",
+    "time_to_privileged_access_hours": "<3",
+    "supply_chain_vector": "ConnectWise Cloud Backup (former SkyKick) multi-tenant OAuth trust"
+  },
+  "caveat": "Disclosures reflect Microsoft's cloud/M365 visibility; effectiveness against heavily hardened environments with strict conditional access and scoped OAuth permissions remains less thoroughly quantified."
+}

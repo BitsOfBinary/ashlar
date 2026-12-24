@@ -1,0 +1,152 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-T02",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 2,
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "campaign-clustering",
+    "title": "Standard Tier 2 assessment title (replace)",
+    "statement": "Observed intrusions share a single loader distribution infrastructure across two sectors.",
+    "narrative": "Primary reporting documents shared loader staging [E1], corroborated by an independent secondary report [E2].",
+    "scope": "Enterprise edge and endpoint estate",
+    "timeframe": "2026-Q1",
+    "question": "Do the observed intrusions represent shared loader infrastructure across two sectors?"
+  },
+  "decision_context": {
+    "consumers": ["detection-engineering", "incident-response"],
+    "decision_at_stake": "Whether to prioritize consolidated loader hunting rules this sprint.",
+    "decision_differential": "moderate",
+    "if_leading_holds": "Deploy consolidated loader behavioral detections across both sectors.",
+    "if_alternative_holds": "Track incidents separately without reprioritizing sprint backlog."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://example.org/primary-report",
+      "observation_kind": "osint-report",
+      "summary": "Factual, hypothesis-neutral summary of the primary report (<= 280 chars).",
+      "snapshot_ref": null,
+      "content_hash": null,
+      "captured_at": null,
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "independent_of": ["E2"],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "First-hand incident reporting; replace with real grading note."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://example.net/independent-report",
+      "observation_kind": "osint-report",
+      "summary": "Factual, hypothesis-neutral summary of the second independent source (<= 280 chars).",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "corroborated",
+        "independent_of": ["E1"],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Independent telemetry source; replace with real grading note."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Two independent OSINT sources align on staging behavior; limited raw IOC overlap."
+    },
+    "effective_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Pending human review.",
+      "set_by": "ai-unreviewed"
+    },
+    "ai_signal": {
+      "salience": null,
+      "raw_score": null,
+      "scale_note": "Machine salience only; not analytic confidence."
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolved_by": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:template:tier2",
+    "model": null,
+    "prompt_or_workflow_ref": null,
+    "prompt_template_hash": null,
+    "skill_chain": [
+      "quality-of-info",
+      "kac",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Tier 2 moderate-differential check; ran QoI, KAC, and signposts (skipped full ACH).",
+    "input_refs": []
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary",
+          "note": "Direct reporting; verify primary artifacts before high-stakes action."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "corroborated",
+          "note": "Independent secondary telemetry corroborates staging behavior; replace with real note."
+        }
+      ],
+      "corroboration_gaps": [
+        "No raw PCAP or binary hash comparison published across both incidents."
+      ],
+      "circularity_flags": [],
+      "deception_flags": []
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Shared staging patterns reflect one operator rather than commodity bulletproof hosting.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "Reduces clustering probability and shifts focus to commodity infrastructure controls."
+        }
+      ]
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Independent report documents unrelated threat actors using the same staging service.",
+          "direction": "weakens",
+          "target_hypothesis_id": null,
+          "status": "planned",
+          "owner": null,
+          "action_if_triggered": "Re-evaluate clustering assumption A1."
+        }
+      ]
+    }
+  ],
+  "collection_gaps": [],
+  "links": [],
+  "reviews": []
+}

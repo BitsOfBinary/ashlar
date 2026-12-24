@@ -1,0 +1,415 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-002",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 3,
+  "created_at": "2026-02-20T16:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "attribution",
+    "statement": "UNC6201 shares PRC-nexus tooling lineage with UNC5221 (direct evolution and shared-quartermaster supply tie), ruling out unrelated opportunistic reuse.",
+    "narrative": "Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) and distinct quartermaster-supplied clustering (H2=0) tied, consistent with documented PRC contractor sharing [E9] yet unresolved on single-vendor GTIG reporting.",
+    "scope": "Dell RecoverPoint for VMs / VMware ESXi zero-day espionage attribution",
+    "timeframe": "2024-Q2 to 2026-Q1",
+    "question": "Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response",
+      "executive-risk"
+    ],
+    "decision_at_stake": "Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses.",
+    "decision_differential": "high",
+    "if_leading_holds": "Maintain distinct cluster tracking; share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.",
+    "if_alternative_holds": "Consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day",
+      "summary": "Starting around September 2025, UNC6201 transitioned from older BRICKSTORM binaries to GRIMBOLT, a C# native-AOT backdoor, on compromised Dell RecoverPoint appliances.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Primary GTIG/Mandiant blog reporting; local L2 snapshot preserved."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/brickstorm-espionage-campaign",
+      "summary": "UNC5221 conducted long-dwell (393-day avg) Go-based BRICKSTORM intrusions against VMware vCenter/ESXi and edge appliances using vami-httpd masquerading across legal, SaaS, BPO, and tech verticals.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E2.json",
+      "content_hash": "sha256:41f03d53bd6019303c5293574ba87be5e904d0e683d3c3134d23aad5436eae08",
+      "captured_at": "2026-02-20T15:31:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Primary GTIG/Mandiant baseline report published 2025-09-24; local L2 snapshot preserved."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cve-2026-22769",
+      "summary": "UNC6201 actively exploited CVE-2026-22769 (CVSS 10.0 hardcoded-credential flaw in Dell RecoverPoint for VMs) as a zero-day since at least mid-2024 for root appliance access.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Discrete observation from GTIG/Mandiant UNC6201 report (shared snapshot ASM-2026-002-E1.json)."
+      }
+    },
+    {
+      "id": "E4",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#ghost-nics",
+      "summary": "UNC6201 pivoted stealthily into VMware ESXi via unauthorized hidden virtual network interfaces ('Ghost NICs') and iptables Single Packet Authorization (SPA).",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Discrete tradecraft observation from GTIG/Mandiant UNC6201 report (shared snapshot ASM-2026-002-E1.json)."
+      }
+    },
+    {
+      "id": "E5",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#malware-families",
+      "summary": "UNC6201 intrusions deployed SLAYSTYLE alongside BRICKSTORM and GRIMBOLT on targeted backup/disaster-recovery appliances.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Discrete malware-suite observation from GTIG/Mandiant UNC6201 report (shared snapshot ASM-2026-002-E1.json)."
+      }
+    },
+    {
+      "id": "E6",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cluster-overlap",
+      "summary": "GTIG/Mandiant explicitly cited 'notable overlaps' in tradecraft, tooling, and operational focus with UNC5221 while maintaining UNC6201 as a distinct cluster.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Vendor clustering statement from GTIG/Mandiant UNC6201 report (shared snapshot ASM-2026-002-E1.json)."
+      }
+    },
+    {
+      "id": "E7",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#grimbolt-aot",
+      "summary": "Tooling shifted from Go-based BRICKSTORM to C# native Ahead-of-Time (AOT) compiled GRIMBOLT, suited for resource-constrained appliances and complicating static analysis.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Cross-report implementation comparison anchored in E1/E2 snapshots."
+      }
+    },
+    {
+      "id": "E8",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#infrastructure-caveat",
+      "summary": "Public reporting discloses zero shared C2 infrastructure, cryptographic keys, or registrar records directly tying UNC6201 operations to historical UNC5221 infrastructure.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:1c8b007863f2915877fc53840414cf42d9e1fab8690ee3dd04ae0d8149f592f6",
+      "captured_at": "2026-02-20T15:30:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Explicit disclosure gap noted in ASM-2026-002-E1.json caveat."
+      }
+    },
+    {
+      "id": "E9",
+      "source_ref": "https://www.justice.gov/opa/pr/justice-department-charges-12-chinese-contract-hackers-and-law-enforcement-officers-global",
+      "summary": "U.S. DOJ indictments of Chinese contract hackers document PRC private contractors and enablers supplying shared tooling and operational support across distinct state-aligned clusters.",
+      "observation_kind": "baseline-context",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "corroborated",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Public DOJ PRC contractor base-rate context (excluded from unique_source_count); not specific UNC6201/UNC5221 telemetry."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Single-vendor GTIG OSINT (unique_source_count=1) lacks published C2/cert/registrar pivots and binary hashes; scoring E6 and E8 as non-diagnostic leaves H1 (0) and H2 (0) tied while falsifying H3 (15)."
+    },
+    "effective_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Single-vendor GTIG OSINT (unique_source_count=1) lacks published C2/cert/registrar pivots and binary hashes; scoring E6 and E8 as non-diagnostic leaves H1 (0) and H2 (0) tied while falsifying H3 (15).",
+      "set_by": "ai-unreviewed"
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:cti-assess:v0.1.0",
+    "skill_chain": [
+      "quality-of-info",
+      "ach",
+      "kac",
+      "devils-advocacy",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Tier 3 high-differential attribution: ran quality-of-info (single-vendor OSINT), ACH (3 mutually exclusive hypotheses, 9-row workpaper), KAC (linchpin H1/H2 assumption A1), devil's advocacy (exact 0-0 tie), and signposts for live infra/tooling monitoring. Skipped clustering and scenarios as poor fits for the question.",
+    "input_refs": [
+      "snapshots/ASM-2026-002-E1.json",
+      "snapshots/ASM-2026-002-E2.json"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary / B2",
+          "note": "Direct GTIG/Mandiant reporting on GRIMBOLT transition; single-vendor source group GTIG."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "primary / B2",
+          "note": "Direct GTIG/Mandiant UNC5221 baseline; precedes RecoverPoint disclosure and shares vendor group GTIG."
+        },
+        {
+          "evidence_ref": "E3",
+          "grade_summary": "primary / B2",
+          "note": "Discrete zero-day exploitation fact from UNC6201 report; shares snapshot and vendor group with E1."
+        },
+        {
+          "evidence_ref": "E4",
+          "grade_summary": "primary / B2",
+          "note": "Discrete ESXi Ghost NIC/SPA tradecraft fact; shares snapshot and vendor group with E1."
+        },
+        {
+          "evidence_ref": "E5",
+          "grade_summary": "primary / B2",
+          "note": "Discrete SLAYSTYLE/BRICKSTORM/GRIMBOLT co-deployment fact; shares snapshot and vendor group with E1."
+        },
+        {
+          "evidence_ref": "E6",
+          "grade_summary": "primary / B2",
+          "note": "Provisional UNC cluster-separation phrasing; reflects internal merge thresholds not publicly disclosed."
+        },
+        {
+          "evidence_ref": "E7",
+          "grade_summary": "primary / B2",
+          "note": "Language/AOT shift derived from comparing E1 and E2 technical facts."
+        },
+        {
+          "evidence_ref": "E8",
+          "grade_summary": "primary / B2",
+          "note": "Omitted public infra/key/registrar overlap is absence-of-evidence, not proof of non-overlap."
+        },
+        {
+          "evidence_ref": "E9",
+          "grade_summary": "corroborated / B2",
+          "note": "Public DOJ PRC contractor indictment base-rate context; not campaign-specific telemetry."
+        }
+      ],
+      "corroboration_gaps": [
+        "No independent second-vendor IR or telemetry corroborating UNC6201 RecoverPoint intrusions or GRIMBOLT code lineage.",
+        "No published C2 domains/IPs, TLS certificates, cryptographic keys, or registrar records linking UNC6201 to UNC5221.",
+        "No public binary hashes, compiler metadata, or SLAYSTYLE/BRICKSTORM/GRIMBOLT code-sharing metrics."
+      ],
+      "circularity_flags": [],
+      "deception_flags": [
+        "Shared tooling or intentional infrastructure segregation across PRC-nexus operators can mimic either distinct clusters or single-cluster evolution."
+      ]
+    },
+    {
+      "technique": "ach",
+      "leading_hypothesis_id": "H1",
+      "diagnostic_summary": "Exact 0-0 tie between H1 and H2 (margin=0, close_call=true, tied_leading_hypothesis_ids=['H1', 'H2'], pivotal_evidence_refs=[]), while H3 is falsified (15). E1-E8 share vendor group gtig-mandiant and E6/E8 are scored N per non-merge/absence-of-evidence rules.",
+      "sensitivity": {
+        "score_margin": 0,
+        "runner_up_hypothesis_id": "H2",
+        "close_call": true,
+        "pivotal_evidence_refs": [],
+        "tied_leading_hypothesis_ids": [
+          "H1",
+          "H2"
+        ]
+      },
+      "hypotheses": [
+        {
+          "id": "H1",
+          "label": "Direct UNC5221 Tooling Evolution",
+          "is_null_or_alternative": false,
+          "inconsistency_score": 0
+        },
+        {
+          "id": "H2",
+          "label": "Distinct PRC-Nexus Cluster Sharing Quartermaster/Tooling Pipeline",
+          "is_null_or_alternative": false,
+          "inconsistency_score": 0
+        },
+        {
+          "id": "H3",
+          "label": "Unrelated Opportunistic / Leaked Appliance Tooling",
+          "is_null_or_alternative": true,
+          "inconsistency_score": 15
+        }
+      ],
+      "workpaper_ref": "workpapers/ASM-2026-002.ach.json"
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects shared quartermaster supply across distinct clusters rather than direct single-cluster evolution.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "Breaks the H1/H2 tie cleanly in favor of direct UNC5221 tooling evolution, collapsing separate-cluster tracking and merging historical UNC5221 detections into UNC6201."
+        },
+        {
+          "id": "A2",
+          "statement": "GTIG/Mandiant's non-publication of shared C2/crypto/registrar pivots reflects genuine cluster separation rather than redaction or operational C2 segregation.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "Eliminates the main qualitative rationale for tracking UNC6201 and UNC5221 as separate operational clusters pending disclosure."
+        },
+        {
+          "id": "A3",
+          "statement": "BRICKSTORM/GRIMBOLT appliance and ESXi Ghost-NIC/SPA tradecraft represents active, repeatable targeting rather than an isolated one-off.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "Reduces downstream urgency for broad ESXi/appliance Ghost-NIC hunting relative to routine patch backlog."
+        }
+      ]
+    },
+    {
+      "technique": "devils-advocacy",
+      "target_hypothesis_id": "H1",
+      "counter_narrative": "Although H1 (direct UNC5221 evolution) ties H2 at 0, the same evidence builds a coherent case for H2 (distinct cluster sharing a quartermaster/tooling pipeline). GTIG maintained UNC6201 separately despite noting 'notable overlaps' [E6], disclosed zero shared C2, keys, or registrars [E8], and observed a shift from Go BRICKSTORM to C# native-AOT GRIMBOLT [E1, E7] alongside SLAYSTYLE [E5]. Documented PRC contractor sharing [E9] routinely supplies distinct operational units from common repositories without direct operator overlap.",
+      "key_weaknesses": [
+        "All campaign evidence (E1-E8) originates from a single vendor (source_group: GTIG; independence_group: gtig-mandiant).",
+        "H1 and H2 tie at 0-0 (score_margin=0, close_call=true, pivotal_evidence_refs=[]); no published technical row separates them.",
+        "Sept 2025 BRICKSTORM-to-GRIMBOLT transition aligns closely with GTIG's UNC5221 disclosure (2025-09-24), compatible with either operator rotation or vendor-wide tooling refresh.",
+        "Separating the tied clusters hinges on unverified high-fragility assumption A1 regarding PRC-nexus quartermaster sharing."
+      ],
+      "flip_condition": "Independent IR or TIP evidence linking UNC6201 RecoverPoint C2 hosts, TLS certificates, registrar accounts, or identical build artifacts directly to historical UNC5221 operations, or conversely tying them to distinct operator infrastructure and tasking."
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Second independent victim set exhibits GRIMBOLT with C2 infrastructure, TLS fingerprints, or registrar accounts overlapping historical UNC5221 BRICKSTORM ops.",
+          "direction": "strengthens",
+          "target_hypothesis_id": "H1"
+        },
+        {
+          "id": "S2",
+          "observable": "GRIMBOLT or SLAYSTYLE appears in a separate PRC-nexus cluster with distinct victimology, tasking cadence, and unrelated C2 lineage.",
+          "direction": "strengthens",
+          "target_hypothesis_id": "H2"
+        },
+        {
+          "id": "S3",
+          "observable": "Telemetry shows CVE-2026-22769 exploitation paired with ESXi Ghost NICs and iptables SPA matching UNC5221's legal/SaaS/BPO/tech targeting.",
+          "direction": "weakens",
+          "target_hypothesis_id": "H2"
+        },
+        {
+          "id": "S4",
+          "observable": "Public disclosure or dark-web listing shows GRIMBOLT or BRICKSTORM source/builder sold to opportunistic or financially motivated actors.",
+          "direction": "invalidates",
+          "target_hypothesis_id": "H1"
+        }
+      ]
+    }
+  ],
+  "links": [],
+  "reviews": []
+}

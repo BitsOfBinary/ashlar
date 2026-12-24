@@ -1,0 +1,26 @@
+{
+  "snapshot_for": "ASM-2026-004#E1",
+  "source_type": "primary_vendor_blog",
+  "publisher": "Google Threat Intelligence Group (GTIG)",
+  "title": "The Cost of a Call: From Voice Phishing to Data Extortion",
+  "url": "https://cloud.google.com/blog/topics/threat-intelligence/cost-of-a-call-voice-phishing-data-extortion",
+  "companion_url": "https://cloud.google.com/blog/topics/threat-intelligence/unc6040-proactive-hardening-recommendations",
+  "published_at": "2025-2026",
+  "key_observations": [
+    "UNC6040 executes IT-helpdesk voice phishing (vishing) targeting English-speaking employees at multinational organizations to access corporate Salesforce tenants.",
+    "Attacks exploit zero native Salesforce software vulnerabilities; they rely solely on manipulating authorized users into granting OAuth access.",
+    "Under phone guidance, victims authorize malicious 'Connected Apps'—initially modified legitimate Salesforce Data Loader apps (e.g., disguised as 'My Ticket Portal'), later custom-built applications and Python scripts for bulk data exfiltration.",
+    "Months after initial UNC6040 data theft, a separately tracked cluster designated UNC6240 contacts victim employees via email or phone demanding Bitcoin payment within a 72-hour window.",
+    "UNC6240 consistently claims to represent the 'ShinyHunters' brand, using addresses such as shinycorp@tuta[.]com and shinygroup@tuta[.]com and preparing data leak sites (DLS).",
+    "GTIG tracks UNC6040 and UNC6240 as distinct clusters; public reporting does not disclose private operator communications, cryptocurrency flow linkage, or shared command-and-control infrastructure proving whether they are the same team or separate access/extortion partners."
+  ],
+  "indicators_or_artifacts": {
+    "initial_access_cluster": "UNC6040",
+    "extortion_cluster": "UNC6240",
+    "claimed_brand": "ShinyHunters",
+    "initial_access_vector": "Helpdesk vishing -> malicious OAuth Connected App (Data Loader / custom apps)",
+    "extortion_emails": ["shinycorp@tuta[.]com", "shinygroup@tuta[.]com"],
+    "extortion_deadline_hours": 72
+  },
+  "caveat": "Multi-month lag between UNC6040 exfiltration and UNC6240 extortion plus distinct tracking IDs leave single-actor vs. access-broker/extortion-partner handoff unresolved from public OSINT alone."
+}

@@ -1,0 +1,22 @@
+{
+  "snapshot_for": "ASM-2026-001#E5",
+  "source_type": "primary_academic_paper",
+  "publisher": "NYU Tandon School of Engineering (arXiv)",
+  "authors": ["Md Raz", "Meet Udeshi", "P.V. Sai Charan", "Prashanth Krishnamurthy", "Farshad Khorrami", "Ramesh Karri"],
+  "title": "Ransomware 3.0: Self-Composing and LLM-Orchestrated",
+  "url": "https://arxiv.org/abs/2508.20444",
+  "published_at": "2025-08",
+  "key_observations": [
+    "NYU Tandon researchers published the threat model and academic proof-of-concept 'Ransomware 3.0' (arXiv:2508.20444) demonstrating closed-loop LLM-orchestrated execution via local Ollama endpoints and dynamically generated Lua scripts.",
+    "Researchers clarified that the prototype binaries identified by ESET as 'PromptLock' were created for controlled laboratory testing and uploaded to VirusTotal as part of research verification without academic disclaimers.",
+    "The team confirmed the prototype was sandboxed, not tied to any cybercriminal group or APT, and never deployed in real-world attacks.",
+    "Researchers framed the paper as an early-warning study to help defenders prepare behavioral detections for LLM-orchestrated malware architectures."
+  ],
+  "indicators_or_artifacts": {
+    "arxiv_id": "2508.20444",
+    "institution": "NYU Tandon School of Engineering",
+    "prototype_name": "Ransomware 3.0 (reported externally as PromptLock)",
+    "deployment_status": "Controlled academic PoC; zero wild criminal deployments confirmed"
+  },
+  "caveat": "Academic clarification resolves origin of the August 2025 VirusTotal PromptLock sample; it does not eliminate the future risk of criminal adoption of LLM-orchestrated malware techniques."
+}

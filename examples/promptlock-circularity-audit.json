@@ -1,0 +1,317 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-001",
+  "version": 1,
+  "status": "superseded",
+  "tier": 2,
+  "created_at": "2025-08-28T14:00:00Z",
+  "updated_at": "2026-12-23T20:05:18Z",
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "campaign-clustering",
+    "statement": "PromptLock represents an active in-the-wild ransomware campaign warranting urgent SOC/DE sprint reprioritization.",
+    "narrative": "All public reporting traces to one primary ESET analysis of a VirusTotal upload submitted ~18 hours pre-publication [E1]. ESET documented Golang orchestration, local Ollama (gpt-oss:20b) Lua generation, SPECK 128-bit encryption, and a historic Satoshi Bitcoin address, with zero confirmed victims, assessing likely PoC or work-in-progress status [E1]. Secondary trade-press digests [E2] and social/forum reposts [E3] paraphrase [E1] without new hashes, C2, or DFIR telemetry while muting PoC caveats, creating circular amplification. An illustrative internal EDR baseline check found no matching hashes, Ollama-Lua activity, or SPECK behavior [E4]. Treating circular press coverage as corroboration would misallocate SOC/DE sprint capacity without evidence of active wild deployment.",
+    "scope": "Cross-platform ransomware triage; LLM-assisted malware reporting",
+    "timeframe": "2025-Q3",
+    "question": "Does recent reporting on PromptLock ('first AI-powered ransomware') indicate an active in-the-wild ransomware campaign warranting urgent SOC/DE sprint reprioritization?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response",
+      "soc-triage"
+    ],
+    "decision_at_stake": "Decide whether to interrupt the current SOC/detection-engineering sprint for emergency PromptLock detections and endpoint hunts versus keeping backlog priority with lightweight monitoring.",
+    "decision_differential": "moderate",
+    "if_leading_holds": "If PoC/non-active campaign holds: keep current sprint intact, add lightweight Ollama/SPECK signpost monitoring, and await independent telemetry before escalating.",
+    "if_alternative_holds": "If active campaign confirmed: interrupt sprint to deploy cross-platform Golang/Lua/Ollama detections, run targeted endpoint hunts, and brief IR leadership."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://www.welivesecurity.com/en/ransomware/first-known-ai-powered-ransomware-uncovered-eset-research/",
+      "summary": "ESET Research (2025-08-27) analyzed a single VirusTotal upload of Golang/Lua sample PromptLock querying local Ollama (gpt-oss:20b) with SPECK 128-bit encryption and a Satoshi Bitcoin address; zero wild victims reported, assessed as likely PoC or WIP.",
+      "observation_kind": "osint-report",
+      "excerpt": "Zero confirmed in-the-wild victim deployments or active incident response telemetry reported at disclosure; ESET assessed the sample appeared to be a proof-of-concept (PoC) or work-in-progress.",
+      "snapshot_ref": "snapshots/ASM-2026-001-E1.json",
+      "content_hash": "sha256:3a52a8f58f1052e85a9ffe65e4407983988302324f27fe73e1a524cdcf17f32e",
+      "captured_at": "2026-12-21T09:37:32Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "First-hand vendor static/dynamic analysis of a single VirusTotal submission; technically reliable, no victim IR telemetry."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "internal://digests/trade-press-promptlock-aug2025",
+      "summary": "Secondary trade-press digest (2025-08-27 to 2025-08-28) paraphrasing ESET's PromptLock report as 'the world's first AI-powered ransomware threat' while muting PoC caveats; added zero new hashes, C2, DFIR cases, or victim telemetry.",
+      "observation_kind": "osint-report",
+      "excerpt": "Zero independent victim reports, DFIR case studies, new binary hashes, C2 infrastructure, or actor-specific telemetry were added beyond ESET's VirusTotal sample analysis.",
+      "snapshot_ref": "snapshots/ASM-2026-001-E2.json",
+      "content_hash": "sha256:db98418bea41cc4cec3a3cdc44b777dfc901aaf4fea6dd8266ead54e0ce74dab",
+      "captured_at": "2026-12-21T09:37:36Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "admiralty_grade": {
+          "reliability": "C",
+          "credibility": 4,
+          "code": "C4"
+        },
+        "derived_from": [
+          "E1"
+        ],
+        "deception_risk": "low",
+        "notes": "Direct downstream paraphrase of E1; contributes zero independent corroboration of active deployment."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "internal://osint/forum-repost-promptlock-aug2025",
+      "summary": "Representative social/forum reposts (2025-08-27 to 2025-08-28) echoing ESET's VirusTotal PromptLock finding as an active ransomware threat without new observables, sample hashes, or victim incident details.",
+      "observation_kind": "human-reporting",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "admiralty_grade": {
+          "reliability": "E",
+          "credibility": 5,
+          "code": "E5"
+        },
+        "derived_from": [
+          "E1"
+        ],
+        "deception_risk": "medium",
+        "notes": "Unverified social amplification derived from E1; strips PoC caveat and provides no independent incident evidence."
+      }
+    },
+    {
+      "id": "E4",
+      "source_ref": "internal://telemetry/edr-ollama-promptlock-check",
+      "summary": "Illustrative internal EDR/telemetry baseline check for PromptLock hashes, Ollama API (gpt-oss:20b) Lua-script spawning, and SPECK-encryptor behaviors returned zero matching hits as of 2025-08-28.",
+      "observation_kind": "telemetry",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "A",
+          "credibility": 2,
+          "code": "A2"
+        },
+        "independent_of": [
+          "E1",
+          "E2",
+          "E3"
+        ],
+        "deception_risk": "low",
+        "notes": "Illustrative internal triage baseline; absence of local hits does not rule out external activity outside sensor scope."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "unlikely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Single primary external source analyzing one VirusTotal upload with PoC/WIP indicators and zero confirmed victims [E1]; E2 and E3 are circular paraphrases adding no corroboration; internal baseline shows zero hits [E4], while unknown VT uploader provenance keeps confidence low."
+    },
+    "effective_judgment": {
+      "estimative_probability": "unlikely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Single primary external source analyzing one VirusTotal upload with PoC/WIP indicators and zero confirmed victims [E1]; E2 and E3 are circular paraphrases adding no corroboration; internal baseline shows zero hits [E4], while unknown VT uploader provenance keeps confidence low.",
+      "set_by": "ai-unreviewed"
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "cti-assess-router/v0.1.0",
+    "skill_chain": [
+      "quality-of-info",
+      "deception-check",
+      "kac",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Selected quality-of-info (circular press risk), deception-check (medium deception risk in E3 and PoC placeholder flags), kac (high-fragility uploader/PoC premise), and indicators-signposts (live pivot monitoring). Skipped ach: question tests corroboration independence and hype triage from one VT upload rather than competing mutually exclusive actors with diagnostic evidence.",
+    "input_refs": [
+      "snapshots/ASM-2026-001-E1.json",
+      "snapshots/ASM-2026-001-E2.json",
+      "internal://osint/forum-repost-promptlock-aug2025",
+      "internal://telemetry/edr-ollama-promptlock-check"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "low",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary / B2",
+          "note": "Reliable first-hand vendor analysis, but limited to one VirusTotal upload with no victim telemetry."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "unverified / C4",
+          "note": "Secondary trade-press paraphrase of E1; minimizes PoC caveat and adds zero independent observables."
+        },
+        {
+          "evidence_ref": "E3",
+          "grade_summary": "unverified / E5",
+          "note": "Social/forum reposts echoing E1 as an active threat without independent hashes or victim details."
+        },
+        {
+          "evidence_ref": "E4",
+          "grade_summary": "primary / A2",
+          "note": "Illustrative internal baseline telemetry showing zero matching hits; narrow visibility precludes global claims."
+        }
+      ],
+      "corroboration_gaps": [
+        "No independent victim DFIR case study, ransom negotiation artifact, or IR telemetry beyond E1.",
+        "No second sample hash, C2 infrastructure, or threat-actor attribution linking PromptLock to an active campaign.",
+        "VirusTotal uploader identity and intent (researcher/PoC vs. threat actor) remain unknown as of 2025-08-28."
+      ],
+      "circularity_flags": [
+        {
+          "evidence_ref": "E2",
+          "derived_from_ref": "E1",
+          "note": "Paraphrases E1 technical findings and drops PoC nuance without adding new hashes, victims, or telemetry."
+        },
+        {
+          "evidence_ref": "E3",
+          "derived_from_ref": "E1",
+          "note": "Social/forum reposts echo E1 as an active ransomware threat without independent observables."
+        }
+      ],
+      "deception_flags": [
+        "Historic Satoshi Nakamoto Bitcoin address in generated ransom note is atypical of monetization-focused wild ransomware and consistent with placeholder/PoC staging.",
+        "Headline framing in E2 and E3 inflates a single VirusTotal PoC/WIP upload into an active ransomware threat narrative."
+      ]
+    },
+    {
+      "technique": "deception-check",
+      "artifact_id": "DEC1",
+      "executed_by": "skill:cti-sat-deception",
+      "subject": "PromptLock VirusTotal sample staging and secondary active-campaign framing",
+      "overall_deception_likelihood": "moderate",
+      "diagnostic_summary": "Public VT submission and unverified social amplification expose high source manipulability (MOSES) alongside PoC-consistent artifacts (EVE), warranting caution without attributing deliberate disinformation.",
+      "mom": {
+        "motive": {
+          "rating": "medium",
+          "evidence_refs": [
+            "E2",
+            "E3"
+          ],
+          "note": "Media/forum actors have engagement incentives to frame novel AI malware reports as urgent wild threats; uploader motive remains unknown."
+        },
+        "opportunity": {
+          "rating": "high",
+          "evidence_refs": [
+            "E1",
+            "E3"
+          ],
+          "note": "Public VirusTotal uploads accept unverified submissions from any account, and social reposts republish headlines without DFIR verification."
+        },
+        "means": {
+          "rating": "medium",
+          "evidence_refs": [
+            "E1"
+          ],
+          "note": "Packaging a Golang/Lua Ollama PoC with placeholder ransom text requires moderate development effort and no victim access."
+        }
+      },
+      "pop": {
+        "rating": "medium",
+        "evidence_refs": [
+          "E1",
+          "E2"
+        ],
+        "note": "Security news cycles periodically amplify researcher or hobbyist PoC samples uploaded to VirusTotal as active ransomware campaigns."
+      },
+      "moses": {
+        "rating": "high",
+        "evidence_refs": [
+          "E1",
+          "E2",
+          "E3"
+        ],
+        "note": "Single public repository upload plus derivative press/forum channels lack independent victim IR telemetry or submitter authentication."
+      },
+      "eve": {
+        "rating": "medium",
+        "evidence_refs": [
+          "E1",
+          "E4"
+        ],
+        "note": "Historic Satoshi Bitcoin address, PoC/WIP indicators, zero wild victims, and zero internal hits diverge from monetization-focused wild ransomware."
+      },
+      "indicators_of_deception": [
+        "Historic Satoshi Nakamoto Bitcoin address in the generated ransom note is atypical of active extortion operations.",
+        "Secondary headlines drop ESET's PoC/WIP caveat while contributing zero new hashes, C2, or victim telemetry."
+      ]
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "E1's VT upload reflects an isolated non-deployed PoC, not early-stage wild targeting.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "If a threat actor is actively staging or deploying PromptLock, campaign probability jumps from unlikely to realistic-possibility or likely and urgent sprint reprioritization is warranted."
+        },
+        {
+          "id": "A2",
+          "statement": "No independent victim telemetry exists yet outside E1 rather than being withheld or delayed.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "Delayed or private IR disclosures could mask an active campaign, increasing exposure risk and invalidating the wait-and-monitor triage posture."
+        }
+      ]
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Independent DFIR or vendor report confirms in-the-wild PromptLock victim encryption, ransom negotiation, or new C2/variant hashes beyond the single VirusTotal upload.",
+          "direction": "strengthens",
+          "target_hypothesis_id": null
+        },
+        {
+          "id": "S2",
+          "observable": "Academic, researcher, or VirusTotal submitter disclosure attributes PromptLock to a controlled proof-of-concept or research experiment.",
+          "direction": "invalidates",
+          "target_hypothesis_id": null
+        },
+        {
+          "id": "S3",
+          "observable": "Internal EDR detects unexpected Ollama API (gpt-oss:20b) usage spawning Lua scripts or SPECK 128-bit file-overwrite behavior.",
+          "direction": "strengthens",
+          "target_hypothesis_id": null
+        }
+      ]
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-001",
+      "reviewer": "analyst:cti-lead",
+      "reviewed_at": "2026-12-23T20:05:18Z",
+      "decision": "supersede",
+      "rationale": "NYU Tandon researchers publicly clarified PromptLock was their controlled academic PoC (Ransomware 3.0, arXiv:2508.20444), resolving uploader provenance and triggering signpost S2.",
+      "changes_made": [
+        "Superseded by ASM-2026-001@v2"
+      ],
+      "audit_hash": "sha256:15d5d01a5b400c7ae0492e9c9d8ee2f0b2877da2ab40474d65ff8414fc324f28"
+    }
+  ]
+}

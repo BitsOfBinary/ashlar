@@ -1,0 +1,154 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-004",
+  "version": 1,
+  "status": "collection-gap",
+  "tier": 2,
+  "created_at": "2026-12-21T08:30:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "campaign-clustering",
+    "statement": "Insufficient evidence to merge case 2026-1204 with UNC5100; telemetry currently resembles a possible IAB-to-affiliate handoff pending DNS/TLS pivoting.",
+    "narrative": "Case 2026-1204 exhibits the same initial-access loader family documented in UNC5100 [E1], targeting the same sector profile [E2], while post-exploitation C2 infrastructure diverges across unlinked ASNs [E3]. Synthesis is halted until missing DNS/TLS overlap checks complete.",
+    "scope": "Manufacturing edge VPN intrusion; potential IAB handoff",
+    "timeframe": "2026-Q4",
+    "question": "Should case 2026-1204 be merged into cluster UNC5100 or tracked separately as an IAB-to-affiliate handoff?"
+  },
+  "decision_context": {
+    "consumers": ["incident-response", "threat-intel-platform"],
+    "decision_at_stake": "Whether to merge TIP cluster objects and apply UNC5100's historical post-exploitation scoping playbook.",
+    "decision_differential": "high",
+    "if_leading_holds": "Track initial access and post-ex separately so IR sweeps for affiliate ransomware rather than UNC5100 espionage.",
+    "if_alternative_holds": "Merge case into UNC5100 and reuse historical persistence/exfiltration IOC sets."
+  },
+  "collection_gaps": [
+    {
+      "id": "CG1",
+      "gap": "Missing 90-day passive DNS and TLS certificate linkage between case 2026-1204 staging IPs and historical UNC5100 C2 infrastructure.",
+      "recommended_pivot": "synapse://storm/pivot-cert-sha256-90d-case-1204",
+      "resolves": ["D1", "A1"],
+      "priority": "high"
+    },
+    {
+      "id": "CG2",
+      "gap": "Unknown whether secondary payloads match shared MISP event attributes reported by peer ISACs.",
+      "recommended_pivot": "misp://attributes/restSearch/tags:unc5100-handoff",
+      "resolves": ["D1"],
+      "priority": "medium"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "siem://case/2026-1204/initial-loader",
+      "observation_kind": "telemetry",
+      "summary": "Initial access deployed a loader binary matching YARA signature family historically linked to UNC5100.",
+      "verified_by_human": false
+    },
+    {
+      "id": "E2",
+      "source_ref": "misp://events/48291",
+      "observation_kind": "tip-entity",
+      "summary": "Peer ISAC event notes UNC5100 targeting mid-market manufacturing edge VPN appliances during Q4.",
+      "verified_by_human": false
+    },
+    {
+      "id": "E3",
+      "source_ref": "synapse://node/inet:ipv4:198.51.100.44",
+      "observation_kind": "artifact",
+      "summary": "Post-exploitation C2 beacon resolved to an unlinked VPS ASN with a newly issued self-signed TLS cert.",
+      "verified_by_human": false
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": null,
+      "analytic_confidence": null,
+      "confidence_rationale": "Halted at collection-gap before forced synthesis; execute CG1 and CG2 pivots first."
+    },
+    "effective_judgment": {
+      "estimative_probability": null,
+      "analytic_confidence": null,
+      "confidence_rationale": "Awaiting pivot telemetry to resolve IAB-handoff vs. single-cluster question.",
+      "set_by": "ai-unreviewed"
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "cti-clustering-router-v1",
+    "model": "example-reasoning-model-2026",
+    "prompt_or_workflow_ref": ".agents/skills/cti-assess/SKILL.md",
+    "prompt_template_hash": "sha256:6b81d2c409e02026",
+    "skill_chain": [
+      "cluster-diamond",
+      "kac"
+    ],
+    "routing_rationale": "Non-mutually-exclusive handoff question routed to cluster-diamond (not ACH) plus kac; halted at collection-gap pending DNS/TLS pivot.",
+    "input_refs": [
+      "siem://case/2026-1204/initial-loader",
+      "misp://events/48291",
+      "synapse://node/inet:ipv4:198.51.100.44"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "cluster-diamond",
+      "artifact_id": "D1",
+      "subject_ref": "siem://case/2026-1204",
+      "compared_against": ["misp://events/48291"],
+      "relationship_hypothesis": "handoff-iab-to-affiliate",
+      "diagnostic_summary": "Initial access loader and victim vertical align, while post-ex infrastructure diverges; keep unmerged until CG1/CG2 resolve.",
+      "vertices": {
+        "adversary": {
+          "alignment": "unknown",
+          "evidence_refs": ["E1"],
+          "note": "No direct operator handle or tradecraft fingerprint confirmed yet."
+        },
+        "capability": {
+          "alignment": "partial",
+          "evidence_refs": ["E1"],
+          "note": "Initial-access loader matches; post-exploitation payload family unverified."
+        },
+        "infrastructure": {
+          "alignment": "divergent",
+          "evidence_refs": ["E3"],
+          "note": "C2 ASN and self-signed cert show no overlap with prior UNC5100 infra."
+        },
+        "victim": {
+          "alignment": "match",
+          "evidence_refs": ["E2"],
+          "note": "Same mid-market manufacturing edge VPN profile."
+        }
+      }
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Absence of immediate TLS/ASN overlap reflects distinct post-ex operators rather than routine infrastructure rotation.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "Would shift relationship_hypothesis from handoff-iab-to-affiliate to single-cluster merge."
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "relationship": "refines",
+      "target_type": "tip_entity",
+      "target_id": "misp://events/48291",
+      "note": "Evaluating cluster boundary against peer ISAC event."
+    }
+  ],
+  "reviews": []
+}

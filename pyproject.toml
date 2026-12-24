@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ashlar-cti"
+version = "0.1.0"
+description = "Human-anchored, tool- and agent-agnostic CTI assessment standard, schema, and stdlib-first CLI."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Ashlar Contributors" }]
+keywords = [
+  "cti",
+  "cyber-threat-intelligence",
+  "structured-analytic-techniques",
+  "ach",
+  "stix",
+  "tlp",
+  "ai-agents",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Information Technology",
+  "License :: OSI Approved :: MIT No Attribution License (MIT-0)",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/BitsOfBinary/ashlar"
+Repository = "https://github.com/BitsOfBinary/ashlar"
+Issues = "https://github.com/BitsOfBinary/ashlar/issues"
+
+[project.optional-dependencies]
+full = [
+  "jsonschema[format-nongpl]>=4.18",
+]
+dev = [
+  "ruff>=0.6",
+  "mypy>=1.10",
+]
+
+[project.scripts]
+cti-assess = "cti_assess:main"
+
+[tool.setuptools]
+package-dir = { "" = "scripts", "ashlar_schema" = "schema" }
+py-modules = ["cti_assess"]
+packages = ["ashlar_schema"]
+
+[tool.setuptools.package-data]
+ashlar_schema = ["*.json"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+mypy_path = "scripts"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true

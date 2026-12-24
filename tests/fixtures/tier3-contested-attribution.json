@@ -1,0 +1,298 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-002",
+  "version": 1,
+  "status": "endorsed",
+  "tier": 3,
+  "created_at": "2026-12-20T21:15:00Z",
+  "updated_at": "2026-12-20T22:00:00Z",
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning",
+    "interop-stix-prov"
+  ],
+  "claim": {
+    "type": "attribution",
+    "statement": "The observed ERP intrusion is conducted by UNC4821 rather than APT29 or commodity crimeware.",
+    "narrative": "Custom loader code similarity [E1], playbook naming [E5], and victim ERP profile [E7] align with UNC4821 and strongly diverge from APT29 [E3][E7]. Lack of C2 infrastructure overlap [E4], shared VPN egress [E8], and unverified forum chatter [E6] keep the null/crimeware alternative close behind.",
+    "scope": "Enterprise ERP intrusion; custom loader + commercial RMM",
+    "timeframe": "2026-Q4",
+    "question": "Which threat actor or alternative cluster is most consistent with the observed intrusion telemetry?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response",
+      "executive-risk"
+    ],
+    "decision_at_stake": "Whether to orient IR containment, hunt scoping, and executive briefing around targeted UNC4821 espionage vs. opportunistic crimeware.",
+    "decision_differential": "high",
+    "if_leading_holds": "Prioritize UNC4821 loader behavioral rules, historical ERP persistence sweeps, and targeted threat-actor briefing.",
+    "if_alternative_holds": "Broaden scoping toward generic RMM abuse, broker access vectors, and commodity ransomware containment playbooks."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "stix://malware--3a1b8f00-1122-4333-8444-5566778899aa",
+      "observation_kind": "artifact",
+      "summary": "Custom loader binary shares 82% code similarity with known UNC4821 samples.",
+      "snapshot_ref": "snapshots/ASM-2026-002-E1.json",
+      "content_hash": "sha256:72b5bed0fa31522d7692782d4e510a38f851d090a6ccf73b43d62439c8ee0da8",
+      "captured_at": "2026-12-20T21:10:00Z",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "independent_of": [
+          "E4",
+          "E7"
+        ],
+        "derived_from": [],
+        "deception_risk": "low"
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "siem://case/2026-1182/timeline-hours",
+      "observation_kind": "telemetry",
+      "summary": "Interactive staging commands executed during EU/UK business hours.",
+      "verified_by_human": true
+    },
+    {
+      "id": "E3",
+      "source_ref": "opencti://tool--c9910a22-4455-4666-8777-8899aabbccdd",
+      "observation_kind": "tip-entity",
+      "summary": "Intrusion pairs the custom loader with a commercial RMM agent for persistence.",
+      "verified_by_human": true
+    },
+    {
+      "id": "E4",
+      "source_ref": "siem://intel-match/c2-infra-overlap-q4",
+      "observation_kind": "telemetry",
+      "summary": "Observed C2 domains and IPs show zero overlap with historical UNC4821 or APT29 infrastructure.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "primary",
+        "independent_of": [
+          "E1"
+        ],
+        "derived_from": [],
+        "deception_risk": "low"
+      }
+    },
+    {
+      "id": "E5",
+      "source_ref": "internal://ir/2026-1182/powershell-artifacts",
+      "observation_kind": "artifact",
+      "summary": "Post-exploitation PowerShell script names match documented UNC4821 playbook conventions.",
+      "verified_by_human": true
+    },
+    {
+      "id": "E6",
+      "source_ref": "https://forum-intel.example/threads/99214",
+      "observation_kind": "human-reporting",
+      "summary": "Unverified broker post advertises ERP access bundle using vague loader wording.",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "derived_from": [],
+        "deception_risk": "medium"
+      }
+    },
+    {
+      "id": "E7",
+      "source_ref": "opencti://intrusion-set--unc4821-profile",
+      "observation_kind": "tip-entity",
+      "summary": "Victim sector and ERP stack match documented historical UNC4821 targeting.",
+      "verified_by_human": true
+    },
+    {
+      "id": "E8",
+      "source_ref": "siem://egress/vpn-asn-enrichment",
+      "observation_kind": "telemetry",
+      "summary": "Operator egress originated from a commercial VPN ASN used by many unrelated actors.",
+      "verified_by_human": true
+    },
+    {
+      "id": "E9",
+      "source_ref": "synapse://node/file:bytes:aa11bb22cc33dd44ee55ff6677889900",
+      "observation_kind": "artifact",
+      "summary": "PE PDB timestamp falls within prior UNC4821 build window (easily spoofed).",
+      "verified_by_human": true
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "H1 scores fewest weighted inconsistencies (3 vs H3=4, H2=18); narrow 1-point margin and lack of direct C2 overlap cap confidence at moderate."
+    },
+    "effective_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Endorsed after spot-checking E1 code similarity snapshot and E4 C2 gap; monitor A1 loader exclusivity closely.",
+      "set_by": "human-endorsed"
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "cti-attribution-agent-v1.4",
+    "model": "example-reasoning-model-2026",
+    "prompt_or_workflow_ref": ".agents/skills/cti-assess/SKILL.md",
+    "prompt_template_hash": "sha256:9b74c989f31d2026",
+    "skill_chain": [
+      "quality-of-info",
+      "ach",
+      "kac",
+      "devils-advocacy",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "High decision differential and discrete competing actor explanations warranted ACH plus QoI, KAC, Devil's Advocacy (narrow margin), and signposts.",
+    "input_refs": [
+      "stix://malware--3a1b8f00-1122-4333-8444-5566778899aa",
+      "opencti://intrusion-set--unc4821-profile",
+      "siem://case/2026-1182/timeline-hours",
+      "synapse://node/file:bytes:aa11bb22cc33dd44ee55ff6677889900"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "moderate",
+      "corroboration_gaps": [
+        "No independent C2 infrastructure or registrar linkage to UNC4821."
+      ],
+      "circularity_flags": [],
+      "deception_flags": [
+        "PDB timestamp (E9) is trivially spoofable and weighted low."
+      ]
+    },
+    {
+      "technique": "ach",
+      "leading_hypothesis_id": "H1",
+      "diagnostic_summary": "H1 (3) edges out H3 null/commodity (4) and decisively outperforms H2 APT29 (18); close_call=true means E1/E4/E5 govern sensitivity.",
+      "hypotheses": [
+        {
+          "id": "H1",
+          "label": "UNC4821",
+          "is_null_or_alternative": false,
+          "inconsistency_score": 3
+        },
+        {
+          "id": "H2",
+          "label": "APT29",
+          "is_null_or_alternative": false,
+          "inconsistency_score": 18
+        },
+        {
+          "id": "H3",
+          "label": "False Flag / Commodity Crimeware",
+          "is_null_or_alternative": true,
+          "inconsistency_score": 4
+        }
+      ],
+      "workpaper_ref": "workpapers/ASM-2026-002.ach.json",
+      "sensitivity": {
+        "score_margin": 1,
+        "runner_up_hypothesis_id": "H3",
+        "close_call": true,
+        "pivotal_evidence_refs": [
+          "E1",
+          "E2",
+          "E5",
+          "E7",
+          "E9"
+        ]
+      }
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "The custom loader in E1 is exclusive to UNC4821 and not shared or sold among crimeware groups.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "Drops H1 attribution from likely to realistic-possibility and flips ACH lead to H3."
+        }
+      ]
+    },
+    {
+      "technique": "devils-advocacy",
+      "target_hypothesis_id": "H1",
+      "counter_narrative": "A financially motivated broker using leaked or purchased loader code plus commercial RMM (E3) and shared VPN egress (E8) fits the absence of C2 overlap (E4) and vague forum chatter (E6) almost as well as UNC4821.",
+      "key_weaknesses": [
+        "Only 1-point ACH margin separates H1 (3) from H3 (4).",
+        "No direct C2 infrastructure overlap with historical H1 campaigns (E4).",
+        "PDB timestamp (E9) can be forged for false-flag staging."
+      ],
+      "flip_condition": "Appearance of the custom loader builder or source code on a cybercrime forum or unrelated intrusion."
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Loader hash/family surfaces on a public/crimeware forum or in an unrelated actor's intrusion.",
+          "direction": "invalidates",
+          "target_hypothesis_id": "H1",
+          "query_or_monitor_ref": "feed://darkweb-monitor/loader-leak-watch"
+        },
+        {
+          "id": "S2",
+          "observable": "TLS certificate fingerprint overlaps with historical UNC4821 staging servers.",
+          "direction": "strengthens",
+          "target_hypothesis_id": "H1",
+          "query_or_monitor_ref": "synapse://storm/pivot-unc4821-tls-overlap"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "relationship": "supported_by",
+      "target_type": "stix_object",
+      "target_id": "stix://malware--3a1b8f00-1122-4333-8444-5566778899aa",
+      "note": "Primary loader sample driving E1."
+    }
+  ],
+  "interop": {
+    "stix_refs": [
+      "malware--3a1b8f00-1122-4333-8444-5566778899aa",
+      "intrusion-set--4c8f1a20-7b31-4d92-9e54-112233445566"
+    ],
+    "external_refs": [],
+    "prov_bundle_uri": null
+  },
+  "reviews": [
+    {
+      "review_id": "REV-001",
+      "reviewer": "analyst:j.doe",
+      "reviewed_at": "2026-12-20T22:00:00Z",
+      "decision": "endorse",
+      "verification": {
+        "verified_evidence_refs": [
+          "E1",
+          "E4",
+          "E5"
+        ],
+        "reviewed_assumption_ids": [
+          "A1"
+        ],
+        "alternative_considered": "Weighed H3 (leaked/shared loader + commodity RMM broker) given zero C2 infrastructure overlap and vague forum chatter.",
+        "unanchored_review": false
+      },
+      "changes_made": [],
+      "rationale": "Verified E1 code similarity snapshot and E4 C2 gap. Margin over H3 is narrow (3 vs 4), so keep A1 flagged as high-fragility for automated blast-radius monitoring."
+    }
+  ]
+}

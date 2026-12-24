@@ -1,0 +1,226 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-099",
+  "version": 1,
+  "status": "endorsed",
+  "tier": 2,
+  "created_at": "2026-12-10T10:00:00Z",
+  "updated_at": "2026-12-15T16:00:00Z",
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning",
+    "team-governance",
+    "interop-stix-prov"
+  ],
+  "claim": {
+    "type": "exposure",
+    "title": "Edge Gateway Exploitation Exposure (TLP:GREEN)",
+    "statement": "Exposed unpatched edge gateway appliances face active automated credential-spray exploitation.",
+    "narrative": "Public vendor advisory confirmed active exploitation against unpatched firmware [E1], corroborated by independent honeypot telemetry [E2].",
+    "scope": "Internet-facing edge gateway appliances",
+    "timeframe": "2026-Q4",
+    "question": "Are unpatched edge gateway appliances facing active automated exploitation?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response",
+      "executive-risk"
+    ],
+    "requirement_ids": [
+      "PIR-01"
+    ],
+    "decision_at_stake": "Whether to trigger emergency patch verification and external ISAC advisory sharing.",
+    "decision_differential": "high",
+    "if_leading_holds": "Accelerate edge patch sweep and share TLP:GREEN advisory with sector ISAC.",
+    "if_alternative_holds": "Keep standard weekly maintenance window without emergency escalation.",
+    "consumer_outcome": "Emergency patch sweep completed across 42 edge appliances; shared TLP:GREEN brief with ISAC."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://vendor.example/advisories/2026-edge-gateway",
+      "observation_kind": "osint-report",
+      "summary": "Vendor advisory documents active automated exploitation attempts against unpatched gateway builds.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "primary",
+        "independent_of": [
+          "E2"
+        ],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Direct vendor PSIRT telemetry."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://honeypot.example/reports/2026-q4-edge-spray",
+      "observation_kind": "telemetry",
+      "summary": "Independent honeypot network observed matching exploitation requests across 180 unique IPs.",
+      "verified_by_human": true,
+      "source_grading": {
+        "simple_grade": "corroborated",
+        "independent_of": [
+          "E1"
+        ],
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Independent sensor network."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Two independent external sources align on active automated exploitation."
+    },
+    "effective_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "Two-person blind review endorsed likelihood and moderate confidence for TLP:GREEN sharing.",
+      "set_by": "human-endorsed"
+    },
+    "calibration": {
+      "outcome": "confirmed",
+      "resolved_at": "2026-12-15T16:00:00Z",
+      "resolved_by": "lead:m.chen",
+      "resolution_note": "Confirmed by three independent CERT advisories and sector ISAC telemetry."
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar-cti-pipeline-v1",
+    "model": "example-reasoning-model-2026",
+    "prompt_or_workflow_ref": ".agents/skills/cti-assess/SKILL.md",
+    "prompt_template_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000099",
+    "skill_chain": [
+      "quality-of-info",
+      "kac",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Tier 2 high-differential exposure brief cleared for external TLP:GREEN partner sharing.",
+    "input_refs": [
+      "https://vendor.example/advisories/2026-edge-gateway"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "high",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary",
+          "note": "Direct vendor PSIRT report."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "corroborated",
+          "note": "Independent honeypot telemetry."
+        }
+      ],
+      "corroboration_gaps": [],
+      "circularity_flags": [],
+      "deception_flags": []
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Exploitation requests observed on honeypots target the same firmware flaw documented by the vendor.",
+          "fragility": "high",
+          "status": "validated",
+          "impact_if_wrong": "Would downgrade exposure priority to routine scanning."
+        }
+      ]
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "External CERT publishes post-exploitation indicators targeting patched firmware builds.",
+          "direction": "weakens",
+          "target_hypothesis_id": "A1",
+          "status": "watching",
+          "owner": "de:r.kim",
+          "action_if_triggered": "Re-open exposure scope to include patched versions."
+        }
+      ]
+    }
+  ],
+  "team_governance": {
+    "owner": "analyst:a.rivera",
+    "required_reviewers": 2,
+    "dissemination_clearance": "external-tlp-green",
+    "review_sla": "48h",
+    "review_by": "2027-01-15T00:00:00Z",
+    "blind_audit_sample": true,
+    "escalation_trigger": "Notify CISO immediately if confirmed post-exploitation occurs on a patched host."
+  },
+  "interop": {
+    "stix_refs": [
+      "vulnerability--2b9b2d30-1122-4333-8444-5566778899bb"
+    ],
+    "external_refs": [
+      {
+        "source_name": "Vendor PSIRT",
+        "external_id": "ADV-2026-441",
+        "url": "https://vendor.example/advisories/2026-edge-gateway"
+      }
+    ]
+  },
+  "links": [
+    {
+      "relationship": "supported_by",
+      "target_type": "stix_object",
+      "target_id": "stix://vulnerability--2b9b2d30-1122-4333-8444-5566778899bb",
+      "note": "Tracked edge gateway vulnerability."
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-001",
+      "reviewer": "analyst:a.rivera",
+      "reviewed_at": "2026-12-11T09:00:00Z",
+      "decision": "endorse",
+      "verification": {
+        "verified_evidence_refs": [
+          "E1",
+          "E2"
+        ],
+        "reviewed_assumption_ids": [
+          "A1"
+        ],
+        "alternative_considered": "Evaluated whether honeypot hits were benign internet scanners rather than exploit attempts.",
+        "unanchored_review": true,
+        "blind_mode": "strict"
+      },
+      "rationale": "First reviewer verified both external sources and assumption A1.",
+      "audit_hash": "sha256:a7bd32da681189feec150d4d5f3bd988d027d281a5912829b0a9b7532e01aa4a"
+    },
+    {
+      "review_id": "REV-002",
+      "reviewer": "lead:m.chen",
+      "reviewed_at": "2026-12-11T14:00:00Z",
+      "decision": "endorse",
+      "verification": {
+        "verified_evidence_refs": [
+          "E1",
+          "E2"
+        ],
+        "reviewed_assumption_ids": [
+          "A1"
+        ],
+        "alternative_considered": "Considered limiting clearance to internal-only pending CVE PoC publication.",
+        "unanchored_review": true,
+        "blind_mode": "strict"
+      },
+      "rationale": "Second reviewer completed quorum; cleared for external TLP:GREEN sharing.",
+      "audit_hash": "sha256:3356dc441ef9bccd0011377abcd4904f5edfbc14a0848ed657680f931db3714e"
+    }
+  ]
+}

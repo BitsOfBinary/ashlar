@@ -1,0 +1,261 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-005",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 2,
+  "created_at": "2026-10-23T09:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "forecast",
+    "statement": "Agentic frameworks like ARTEX compress cloud/OAuth intrusion timelines over the next 12 months, shifting defense toward behavioral velocity and trust auditing.",
+    "narrative": "ARTEX, a Go-based agentic offensive framework released open-source in July 2026, autonomously sets goals, invokes existing tools, and executes machine-speed cloud targeting (~2,900 sign-ins/min across 2,250+ tenants) [E1]. In observed intrusions, Storm-0940 paired ARTEX with compromised ConnectWise Cloud Backup (former SkyKick) multi-tenant OAuth trust to reach privileged M365 access in under 3 hours [E2]. Rapid adoption across Salt Typhoon, Crystal Typhoon, Storm-3358, Onyx Sleet, and Pearl Sleet shows cross-ecosystem demand for automation [E3]. Because these frameworks automate known pentest techniques, static IOCs degrade quickly, prioritizing high-velocity behavioral monitoring, Graph API change detection, and OAuth permission auditing [E4].",
+    "scope": "Agentic offensive frameworks (ARTEX) and cloud/OAuth intrusion velocity",
+    "timeframe": "2026-Q4 to 2027-Q4",
+    "question": "How will rapid threat-actor adoption of agentic offensive frameworks like ARTEX reshape enterprise cloud intrusion timelines and detection engineering priorities over the next 12 months?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response",
+      "executive-risk"
+    ],
+    "decision_at_stake": "Decide whether to reprioritize DE/IR engineering from static IOCs toward behavioral identity velocity, Graph API change alerts, and third-party OAuth auditing.",
+    "decision_differential": "high",
+    "if_leading_holds": "Prioritize Entra/Graph velocity detections, <3-hour IR containment playbooks, and least-privilege reviews of multi-tenant OAuth apps.",
+    "if_alternative_holds": "Maintain balanced IOC and baseline identity controls while targeting monitoring only at unhardened subsidiaries and third-party integrations."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/",
+      "observation_kind": "osint-report",
+      "summary": "ARTEX, a Go-based agentic offensive framework released open-source in July 2026 (later restricted), autonomously chains tools and reached ~2,900 sign-ins/min across 2,250+ cloud tenants.",
+      "snapshot_ref": "snapshots/ASM-2026-005-E1.json",
+      "content_hash": "sha256:5ffdb6f8f53e1caa3b8334b57abaa6da707e7fd25a381c2d71d4f28a36e645c8",
+      "captured_at": "2026-10-23T08:45:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "First-party Microsoft Threat Intelligence telemetry; scoped to M365/cloud visibility."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/#storm-0940",
+      "observation_kind": "osint-report",
+      "summary": "Storm-0940 paired ARTEX with compromised ConnectWise Cloud Backup (former SkyKick) multi-tenant OAuth trust to reach privileged customer M365 access in under 3 hours.",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Same Oct 2026 Microsoft report as E1; distinct intrusion-chain observation, not independent corroboration."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/#adoption",
+      "observation_kind": "osint-report",
+      "summary": "Microsoft observed cross-ecosystem ARTEX adoption across Salt Typhoon, Crystal Typhoon, Storm-3358, Onyx Sleet, and Pearl Sleet.",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Same Oct 2026 Microsoft report as E1; tracks distinct actor-adoption observations within vendor telemetry."
+      }
+    },
+    {
+      "id": "E4",
+      "source_ref": "https://www.microsoft.com/en-us/security/blog/2026/10/21/storm-0940-uses-artex-agentic-ai-connectwise-supply-chain-compromise/#defense",
+      "observation_kind": "osint-report",
+      "summary": "Microsoft guidance noted static IOCs are brittle because ARTEX automates known pentest techniques, urging behavioral velocity anomalies, Graph API monitoring, and OAuth audits.",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Vendor defensive assessment from same report as E1; useful operational guidance, not empirical efficacy data."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "First-party multi-actor telemetry supports rapid adoption and sub-3-hour timelines via standing OAuth trust, but single-vendor visibility leaves effectiveness against hardened CA/OAuth estates insufficiently quantified."
+    },
+    "effective_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "moderate",
+      "confidence_rationale": "First-party multi-actor telemetry supports rapid adoption and sub-3-hour timelines via standing OAuth trust, but single-vendor visibility leaves effectiveness against hardened CA/OAuth estates insufficiently quantified.",
+      "set_by": "ai-unreviewed"
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "cti-assess-orchestrator",
+    "model": null,
+    "prompt_or_workflow_ref": ".agents/skills/cti-assess/SKILL.md",
+    "skill_chain": [
+      "quality-of-info",
+      "scenario-foresight",
+      "kac",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Selected quality-of-info for single-vendor blog audit, scenario-foresight for 12-month strategic trajectories, kac for linchpin hardening assumptions, and indicators-signposts for live monitoring. Skipped ACH because futures depend on external drivers rather than mutually exclusive ground-truth hypotheses.",
+    "input_refs": [
+      "snapshots/ASM-2026-005-E1.json",
+      "templates/requirements.md"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary / B2",
+          "note": "First-party cloud telemetry detailing ARTEX capabilities and sign-in velocity; single-vendor M365 view."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "primary / B2",
+          "note": "Distinct Storm-0940/ConnectWise OAuth chain from same Microsoft report; shares vendor collection scope with E1."
+        },
+        {
+          "evidence_ref": "E3",
+          "grade_summary": "primary / B2",
+          "note": "Cross-actor adoption list from same report; lacks independent third-party telemetry corroboration."
+        },
+        {
+          "evidence_ref": "E4",
+          "grade_summary": "primary / B2",
+          "note": "Vendor defensive guidance noting brittle IOCs; omits quantitative testing against hardened Conditional Access."
+        }
+      ],
+      "corroboration_gaps": [
+        "All evidence originates from a single primary platform-vendor perspective (Microsoft Threat Intelligence, Oct 2026).",
+        "Limited independent quantification of ARTEX effectiveness against heavily hardened Conditional Access and tightly scoped OAuth environments."
+      ],
+      "circularity_flags": [],
+      "deception_flags": []
+    },
+    {
+      "technique": "scenario-foresight",
+      "drivers": [
+        "Proliferation and private forking of agentic offensive frameworks despite open-source restrictions",
+        "Prevalence of over-privileged multi-tenant OAuth apps and standing supply-chain trust",
+        "Enterprise Conditional Access, least-privilege OAuth scoping, and automated containment maturity",
+        "Detection engineering pivot from static IOCs to identity velocity and Graph API behavioral telemetry"
+      ],
+      "scenarios": [
+        {
+          "id": "SC1",
+          "label": "Normalized Machine-Speed Cloud Intrusion",
+          "framing": "baseline",
+          "preconditions": "Private forks spread across state and criminal actors while standing multi-tenant OAuth grants remain common and manual IR triage lags.",
+          "implications": "Sub-3-hour breakouts become routine; DE must deploy Graph/Entra velocity rules and IR must automate token revocation and OAuth scoping.",
+          "evidence_refs": [
+            "E1",
+            "E2",
+            "E3",
+            "E4"
+          ]
+        },
+        {
+          "id": "SC2",
+          "label": "Hardened Trust Friction Shifts Targeting",
+          "framing": "plausible-alternative",
+          "preconditions": "Cloud vendors restrict privileged multi-tenant OAuth defaults and enterprises enforce strict Conditional Access with automated anomaly containment.",
+          "implications": "Autonomous escalation stalls in hardened tenants; actors pivot toward unhardened subsidiaries, SaaS APIs, or human-paced social engineering.",
+          "evidence_refs": [
+            "E1",
+            "E2",
+            "E4"
+          ]
+        },
+        {
+          "id": "SC3",
+          "label": "Autonomous Supply-Chain Cascade",
+          "framing": "wildcard",
+          "preconditions": "Self-directed frameworks integrate zero-day discovery and autonomous evasion, hitting a major multi-tenant MSP or backup platform simultaneously.",
+          "implications": "Concurrent cross-tenant compromises overwhelm human IR capacity, driving executive risk escalation and mandatory automated kill-switches.",
+          "evidence_refs": [
+            "E1",
+            "E2",
+            "E3"
+          ]
+        }
+      ]
+    },
+    {
+      "technique": "kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "Most enterprises lack strict CA and scoped OAuth, letting agentic tools hit <3-hour access.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "Reduces likelihood of routine sub-3-hour breakouts and shifts DE priority toward edge/SaaS gaps."
+        },
+        {
+          "id": "A2",
+          "statement": "Restricting the public ARTEX repo will not prevent private forks or equivalent tooling.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "Limits agentic capability to fewer well-resourced actors and slows 12-month timeline compression."
+        }
+      ]
+    },
+    {
+      "technique": "indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Cross-tenant Entra sign-in bursts (>500/min) or rapid automated Microsoft Graph app-credential edits observed in multiple unrelated sectors.",
+          "direction": "strengthens",
+          "target_hypothesis_id": "SC1"
+        },
+        {
+          "id": "S2",
+          "observable": "Independent IR or defender benchmarks show <5% autonomous privilege-escalation success in tenants enforcing strict Conditional Access and scoped OAuth.",
+          "direction": "weakens",
+          "target_hypothesis_id": "SC1"
+        },
+        {
+          "id": "S3",
+          "observable": "Major cloud and backup vendors revoke standing privileged multi-tenant OAuth grants by default, removing the <3-hour supply-chain pivot path.",
+          "direction": "invalidates",
+          "target_hypothesis_id": "A1"
+        }
+      ]
+    }
+  ],
+  "links": [],
+  "reviews": []
+}

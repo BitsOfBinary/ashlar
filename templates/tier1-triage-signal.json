@@ -1,0 +1,71 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-T01",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 1,
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [],
+  "claim": {
+    "type": "triage-signal",
+    "title": "Short triage signal title (replace)",
+    "statement": "Example vendor advisory documents a novel phishing attachment targeting cloud identity admins.",
+    "narrative": "Replace with a 1-2 sentence synthesis grounded strictly in [E1].",
+    "scope": "Enterprise cloud identity stack",
+    "timeframe": "2026-Q1",
+    "question": "Does this advisory warrant immediate Detection Engineering triage?"
+  },
+  "decision_context": {
+    "consumers": ["detection-engineering"],
+    "decision_at_stake": "Whether to open a quick detection triage ticket.",
+    "decision_differential": "low",
+    "if_leading_holds": "Queue a brief rule check during normal triage.",
+    "if_alternative_holds": "Log signal and close without sprint interruption."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://example.org/advisory",
+      "observation_kind": "osint-report",
+      "summary": "Factual, hypothesis-neutral 1-line summary of the source (<= 280 chars).",
+      "verified_by_human": false
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Single unverified external report; replace with actual rationale."
+    },
+    "effective_judgment": {
+      "estimative_probability": "realistic-possibility",
+      "analytic_confidence": "low",
+      "confidence_rationale": "Unreviewed AI judgment pending human triage.",
+      "set_by": "ai-unreviewed"
+    },
+    "ai_signal": {
+      "salience": null,
+      "raw_score": null,
+      "scale_note": "AI triage salience only; not analytic confidence."
+    },
+    "calibration": {
+      "outcome": null,
+      "resolved_at": null,
+      "resolved_by": null,
+      "resolution_note": null
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:template:tier1",
+    "model": null,
+    "prompt_or_workflow_ref": null,
+    "prompt_template_hash": null,
+    "skill_chain": [],
+    "routing_rationale": "Low decision differential triage signal; skipped heavy SATs.",
+    "input_refs": []
+  },
+  "links": [],
+  "reviews": []
+}

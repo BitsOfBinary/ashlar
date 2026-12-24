@@ -37,7 +37,7 @@ class TestCtiAssess(unittest.TestCase):
 
     def test_all_examples_validate_cleanly(self) -> None:
         files = cti_assess.discover_assessment_files(EXAMPLES_DIR)
-        self.assertEqual(len(files), 6)
+        self.assertEqual(len(files), 7)
         for p in files:
             data = cti_assess.load_record(p)
             errs, warns = cti_assess.validate_record(data, p)
@@ -119,6 +119,12 @@ class TestCtiAssess(unittest.TestCase):
         self.assertIn("ASM-2026-003", br_a3["impacted_ids"])
         br_a1 = cti_assess.compute_blast_radius(EXAMPLES_DIR, "ASM-2026-002#A1", flag_needs_review=False)
         self.assertNotIn("ASM-2026-003", br_a1["impacted_ids"])
+
+        # ASM-2026-006 demonstrates lightweight Tier 1 daily triage (quality-of-info only)
+        _, rec006 = by_id_ver[("ASM-2026-006", 1)]
+        self.assertEqual(rec006["tier"], 1)
+        self.assertEqual(rec006["decision_context"]["decision_differential"], "low")
+        self.assertEqual([a["technique"] for a in rec006["sat_artifacts"]], ["quality-of-info"])
 
         # Calibration resolves ASM-2026-001 v2 outcome
         cal = cti_assess.compute_calibration(EXAMPLES_DIR)
@@ -2413,8 +2419,8 @@ class TestCtiAssess(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             eval_data = json.loads(proc.stdout)
-            self.assertEqual(eval_data["count"], 6)
-            self.assertEqual(eval_data["valid_count"], 6)
+            self.assertEqual(eval_data["count"], 7)
+            self.assertEqual(eval_data["valid_count"], 7)
 
             # load_record error branches
             bad_json = d / "bad.json"

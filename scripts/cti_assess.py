@@ -35,6 +35,7 @@ import os
 import re
 import sys
 import tempfile
+import urllib.parse
 import uuid
 from collections import defaultdict, deque
 from datetime import date, datetime, timezone
@@ -5116,6 +5117,7 @@ def _render_sat_section(
     target_labels: dict[str, str],
     lines: list[str],
     state: dict[str, Any],
+    consumer: bool = False,
 ) -> None:
     tech = art.get("technique")
     if tech == "quality-of-info":
@@ -5394,7 +5396,10 @@ def _render_sat_section(
                 tid = sp.get("target_hypothesis_id")
                 if tid:
                     t_lbl = target_labels.get(tid)
-                    tgt = f" → `{_md_cell(tid)}` ({_md_cell(t_lbl)})" if t_lbl else f" → `{_md_cell(tid)}`"
+                    if consumer and t_lbl:
+                        tgt = f" → {_md_cell(t_lbl)}"
+                    else:
+                        tgt = f" → `{_md_cell(tid)}` ({_md_cell(t_lbl)})" if t_lbl else f" → `{_md_cell(tid)}`"
                 else:
                     tgt = ""
                 dir_tgt = f"`{_md_cell(sp['direction'])}`{tgt}"
@@ -5412,7 +5417,10 @@ def _render_sat_section(
                 tid = sp.get("target_hypothesis_id")
                 if tid:
                     t_lbl = target_labels.get(tid)
-                    tgt = f" → `{tid}` ({t_lbl})" if t_lbl else f" → `{tid}`"
+                    if consumer and t_lbl:
+                        tgt = f" → {t_lbl}"
+                    else:
+                        tgt = f" → `{tid}` ({t_lbl})" if t_lbl else f" → `{tid}`"
                 else:
                     tgt = ""
                 lines.append(f"- **`{sp['id']}`** (`{sp['direction']}`{tgt}): {sp['observable']}{qry}")
@@ -5664,40 +5672,82 @@ def render_markdown(
         src_line = f"**Unique Independent Sources:** `{uniq_src}` (from `{len(ev_items)}` evidence items; single-source concentration: review corroboration gaps)"
     else:
         src_line = f"**Unique Independent Sources:** `{uniq_src}` (from `{len(ev_items)}` evidence items)"
-    lines.extend([
-        "",
-        "## Evidence & Source Grading (Hypothesis-Neutral)",
-        src_line,
-        "",
-        "| ID | Kind | Verified | Snapshot | Grade / Risk | Source URI | Summary |",
-        "| :--- | :--- | :---: | :---: | :--- | :--- | :--- |",
-    ])
-    for ev in ev_items:
-        sg = ev.get("source_grading") or {}
-        grade_parts = []
-        if sg.get("simple_grade"):
-            grade_parts.append(sg["simple_grade"])
-        if sg.get("admiralty_grade", {}).get("code"):
-            grade_parts.append(sg["admiralty_grade"]["code"])
-        if isinstance(ev.get("source_group"), str) and ev["source_group"].strip():
-            grade_parts.append(f"grp:{ev['source_group'].strip()}")
-        if isinstance(ev.get("tlp"), str) and ev["tlp"].strip():
-            grade_parts.append(ev["tlp"].strip())
-        derived_refs: list[str] = []
-        for dref in list(sg.get("derived_from") or []) + qoi_derived_by_ev.get(ev.get("id", ""), []):
-            if dref not in derived_refs:
-                derived_refs.append(dref)
-        if derived_refs:
-            grade_parts.append(f"derived_from:{','.join(derived_refs)}")
-        if sg.get("deception_risk"):
-            grade_parts.append(f"decep:{sg['deception_risk']}")
-        grade_str = " · ".join(grade_parts) if grade_parts else "—"
-        ver_mark = " " if blind else ("x" if ev.get("verified_by_human") else " ")
-        kind_str = f"`{ev['observation_kind']}`" if ev.get("observation_kind") else "—"
-        snap_str = "yes" if ev.get("snapshot_ref") else "—"
-        lines.append(
-            f"| `{_md_cell(ev['id'])}` | {kind_str} | `[{ver_mark}]` | {snap_str} | {_md_cell(grade_str)} | `{_md_cell(ev['source_ref'])}` | {_md_cell(ev['summary'])} |"
-        )
+    if consumer:
+        lines.extend([
+            "",
+            "## Key Sources & Evidence",
+            src_line,
+            "",
+            "| ID | Source | Grade | Summary |",
+            "| :--- | :--- | :--- | :--- |",
+        ])
+        for ev in ev_items:
+            sg = ev.get("source_grading") or {}
+            grade_parts = []
+            if sg.get("simple_grade"):
+                grade_parts.append(sg["simple_grade"])
+            if sg.get("admiralty_grade", {}).get("code"):
+                grade_parts.append(sg["admiralty_grade"]["code"])
+            if isinstance(ev.get("tlp"), str) and ev["tlp"].strip():
+                grade_parts.append(ev["tlp"].strip())
+            derived_refs: list[str] = []
+            for dref in list(sg.get("derived_from") or []) + qoi_derived_by_ev.get(ev.get("id", ""), []):
+                if dref not in derived_refs:
+                    derived_refs.append(dref)
+            if derived_refs:
+                grade_parts.append("derived")
+            decep = sg.get("deception_risk")
+            if decep in {"medium", "high"}:
+                grade_parts.append(f"deception:{decep}")
+            grade_str = " · ".join(grade_parts) if grade_parts else "—"
+            sref = str(ev.get("source_ref") or "")
+            if sref.startswith(("http://", "https://")):
+                sg_label = ev.get("source_group")
+                if isinstance(sg_label, str) and sg_label.strip():
+                    label = sg_label.strip()
+                else:
+                    label = urllib.parse.urlparse(sref).netloc or "Link"
+                src_cell = f"[{_md_cell(label)}]({sref})"
+            else:
+                src_cell = f"`{_md_cell(sref)}`"
+            lines.append(
+                f"| `{_md_cell(ev['id'])}` | {src_cell} | {_md_cell(grade_str)} | {_md_cell(ev['summary'])} |"
+            )
+    else:
+        lines.extend([
+            "",
+            "## Evidence & Source Grading (Hypothesis-Neutral)",
+            src_line,
+            "",
+            "| ID | Kind | Verified | Snapshot | Grade / Risk | Source URI | Summary |",
+            "| :--- | :--- | :---: | :---: | :--- | :--- | :--- |",
+        ])
+        for ev in ev_items:
+            sg = ev.get("source_grading") or {}
+            grade_parts = []
+            if sg.get("simple_grade"):
+                grade_parts.append(sg["simple_grade"])
+            if sg.get("admiralty_grade", {}).get("code"):
+                grade_parts.append(sg["admiralty_grade"]["code"])
+            if isinstance(ev.get("source_group"), str) and ev["source_group"].strip():
+                grade_parts.append(f"grp:{ev['source_group'].strip()}")
+            if isinstance(ev.get("tlp"), str) and ev["tlp"].strip():
+                grade_parts.append(ev["tlp"].strip())
+            derived_refs = []
+            for dref in list(sg.get("derived_from") or []) + qoi_derived_by_ev.get(ev.get("id", ""), []):
+                if dref not in derived_refs:
+                    derived_refs.append(dref)
+            if derived_refs:
+                grade_parts.append(f"derived_from:{','.join(derived_refs)}")
+            if sg.get("deception_risk"):
+                grade_parts.append(f"decep:{sg['deception_risk']}")
+            grade_str = " · ".join(grade_parts) if grade_parts else "—"
+            ver_mark = " " if blind else ("x" if ev.get("verified_by_human") else " ")
+            kind_str = f"`{ev['observation_kind']}`" if ev.get("observation_kind") else "—"
+            snap_str = "yes" if ev.get("snapshot_ref") else "—"
+            lines.append(
+                f"| `{_md_cell(ev['id'])}` | {kind_str} | `[{ver_mark}]` | {snap_str} | {_md_cell(grade_str)} | `{_md_cell(ev['source_ref'])}` | {_md_cell(ev['summary'])} |"
+            )
 
     state: dict[str, Any] = {
         "pivotal_refs": [],
@@ -5715,6 +5765,32 @@ def render_markdown(
         if consumer:
             if tech == "quality-of-info":
                 lines.extend(["", f"## SAT: Quality of Information (`overall_quality: {art.get('overall_quality', '—')}`)"])
+                circ_flags = art.get("circularity_flags") or []
+                corrob_gaps = art.get("corroboration_gaps") or []
+                decep_flags = art.get("deception_flags") or []
+                if circ_flags:
+                    circ_refs: list[str] = []
+                    for cf in circ_flags:
+                        if isinstance(cf, dict):
+                            eref = cf.get("evidence_ref")
+                            if isinstance(eref, str) and eref and eref not in circ_refs:
+                                circ_refs.append(eref)
+                    refs_str = ", ".join(f"`{r}`" for r in circ_refs)
+                    lines.append(
+                        f"- **Circular Reporting:** {len(circ_flags)} derivative item(s) zero-weighted ({refs_str})."
+                    )
+                if corrob_gaps:
+                    lines.append("- **Corroboration Gaps:**")
+                    for item in corrob_gaps:
+                        lines.append(f"  - {item}")
+                if decep_flags:
+                    lines.append("- **Deception Cautions:**")
+                    for item in decep_flags:
+                        lines.append(f"  - {item}")
+                if not circ_flags and not corrob_gaps and not decep_flags:
+                    lines.append(
+                        "- **Source Summary:** Cited evidence passed quality checks with no circularity, corroboration gaps, or deception flags recorded."
+                    )
                 continue
             if tech not in {"kac", "indicators-signposts"}:
                 continue
@@ -5728,6 +5804,7 @@ def render_markdown(
             target_labels=target_labels,
             lines=lines,
             state=state,
+            consumer=consumer,
         )
 
     if not blind and isinstance(data.get("interop"), dict):

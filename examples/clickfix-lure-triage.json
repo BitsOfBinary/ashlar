@@ -1,0 +1,104 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-006",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 1,
+  "created_at": "2025-08-22T10:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading"
+  ],
+  "claim": {
+    "type": "triage-signal",
+    "title": "ClickFix Social-Engineering Overview — Routine Triage",
+    "statement": "Microsoft's August 2025 ClickFix overview documents established user-executed LOLBin lures rather than novel evasion requiring an out-of-band detection sprint.",
+    "narrative": "Microsoft's overview describes fake CAPTCHA and error dialogs directing users to paste commands into Win+R, terminal windows, mshta, or PowerShell across commodity infostealer and RAT campaigns [E1]. Because execution relies on user-initiated built-in OS tools rather than a novel OS zero-day, routine behavioral rule verification fits better than an emergency sprint, though single-vendor OSINT and unverified local EDR coverage keep confidence low [E1].",
+    "scope": "Enterprise Windows endpoint fleet (routine DE/SOC triage)",
+    "timeframe": "2025-Q3",
+    "question": "Does Microsoft's August 2025 ClickFix overview introduce novel evasion techniques requiring an out-of-band detection sprint or IR playbook rewrite?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "soc-triage"
+    ],
+    "decision_at_stake": "Whether to interrupt the current sprint for emergency ClickFix detections or keep routine backlog priority with a standard coverage check.",
+    "decision_differential": "low",
+    "if_leading_holds": "Keep the current sprint intact and verify existing Win+R, mshta, and PowerShell behavioral rules during routine backlog triage.",
+    "if_alternative_holds": "Pause current sprint work to author emergency ClickFix detections and update SOC triage playbooks."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://www.microsoft.com/en-us/security/blog/2025/08/21/think-before-you-clickfix-analyzing-the-clickfix-social-engineering-technique/",
+      "summary": "Microsoft Threat Intelligence (Aug 21, 2025) describes ClickFix lures using fake CAPTCHA or error dialogs to trigger user-executed Win+R, terminal, mshta, or PowerShell commands for commodity infostealers and RATs, recommending standard behavioral detections.",
+      "observation_kind": "osint-report",
+      "source_group": "Microsoft",
+      "snapshot_ref": "snapshots/ASM-2026-006-E1.json",
+      "content_hash": "sha256:e136aa4f77c86d1a43fb93d65f675852a4322301546378f267b7c0b8a564f837",
+      "captured_at": "2025-08-22T09:45:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "deception_risk": "low",
+        "notes": "Primary Microsoft Threat Intelligence public overview; single-vendor source with local L2 snapshot preserved."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "The overview confirms established user-executed LOLBin tradecraft rather than a novel OS zero-day [E1]. Analytic confidence stays low because this triage relies on a single public vendor overview (unique_source_count=1) and internal EDR coverage for Win+R, mshta, and PowerShell chains has not been verified."
+    },
+    "effective_judgment": {
+      "estimative_probability": "likely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "The overview confirms established user-executed LOLBin tradecraft rather than a novel OS zero-day [E1]. Analytic confidence stays low because this triage relies on a single public vendor overview (unique_source_count=1) and internal EDR coverage for Win+R, mshta, and PowerShell chains has not been verified.",
+      "set_by": "ai-unreviewed"
+    },
+    "ai_signal": {
+      "salience": 0.25,
+      "raw_score": 0.25,
+      "scale_note": "Quarantined AI triage salience score (0-1); not analytic confidence."
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:cti-assess:v0.1.0",
+    "skill_chain": [
+      "quality-of-info"
+    ],
+    "routing_rationale": "Tier 1 low-differential triage signal. Ran lightweight quality-of-info only to grade single-vendor OSINT; skipped ACH, KAC, Devil's Advocacy, and signposts because stakes do not justify heavy SATs.",
+    "input_refs": [
+      "snapshots/ASM-2026-006-E1.json"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary / B2",
+          "note": "Primary Microsoft Threat Intelligence overview; reliable source, single-vendor triage scope."
+        }
+      ],
+      "circularity_flags": [],
+      "corroboration_gaps": [
+        "Single-vendor overview (Microsoft only); no second-vendor telemetry ingested in this Tier 1 triage.",
+        "Local EDR detection coverage and alert enablement for RunMRU, mshta, and PowerShell execution chains are unverified."
+      ],
+      "deception_flags": []
+    }
+  ],
+  "links": [],
+  "reviews": []
+}

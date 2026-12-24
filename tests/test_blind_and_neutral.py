@@ -75,6 +75,28 @@ class TestBlindAndNeutral(unittest.TestCase):
         self.assertNotIn("`None`", gap_md)
         self.assertIn("— (halted)", gap_md)
 
+    def test_consumer_brief_trims_internal_metadata_and_populates_qoi(self) -> None:
+        p_ach = EXAMPLES_DIR / "unc6201-grimbolt-attribution.json"
+        cons_ach = cti_assess.render_markdown(cti_assess.load_record(p_ach), p_ach, consumer=True)
+        self.assertIn("## Key Sources & Evidence", cons_ach)
+        self.assertNotIn("| Kind | Verified | Snapshot |", cons_ach)
+        self.assertNotIn("grp:GTIG", cons_ach)
+        self.assertNotIn("decep:low", cons_ach)
+        self.assertIn("Corroboration Gaps:", cons_ach)
+        self.assertIn("→ Direct UNC5221 Tooling Evolution", cons_ach)
+        self.assertNotIn("→ `H1`", cons_ach)
+
+        p_clean = EXAMPLES_DIR / "unc6201-grimbolt-attribution.json"
+        rec_clean = copy.deepcopy(cti_assess.load_record(p_clean))
+        for art in rec_clean.get("sat_artifacts") or []:
+            if art.get("technique") == "quality-of-info":
+                art["circularity_flags"] = []
+                art["corroboration_gaps"] = []
+                art["deception_flags"] = []
+        cons_clean = cti_assess.render_markdown(rec_clean, p_clean, consumer=True)
+        self.assertIn("## SAT: Quality of Information", cons_clean)
+        self.assertIn("Source Summary:", cons_clean)
+
     def test_render_mutually_exclusive_flags(self) -> None:
         p = FIXTURES_DIR / "worked-example-assessment.json"
         with contextlib.redirect_stderr(io.StringIO()):

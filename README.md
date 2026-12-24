@@ -2,17 +2,212 @@
 
 > **ash·lar** *(noun)*: Finely dressed, squared masonry stone cut to fit together into load-bearing structures rather than piled as rough rubble. In CTI, Ashlar turns raw intelligence fragments and AI prose into uniform, interlocking, human-verified assessment blocks built to support real decisions.
 
-A lightweight, **tool- and agent-agnostic**, context-lean working standard for empowering AI agents to perform **full, auditable Cyber Threat Intelligence (CTI) assessments**. It combines an **adaptive Structured Analytic Techniques (SATs) toolkit**, **explicit stops when key evidence is missing**, **neutral snapshot-backed evidence**, and **blind human review and sign-off**, while staying lean enough that agents can reason across dozens of assessments without blowing context windows.
+A **local-first, zero-dependency (no server or database), agent-agnostic** working standard for empowering AI agents to perform **full, auditable Cyber Threat Intelligence (CTI) assessments**. It combines an **adaptive Structured Analytic Techniques (SATs) toolkit**, **explicit stops when key evidence is missing**, **neutral snapshot-backed evidence**, and **blind human review and sign-off**, while staying lean enough that agents can reason across dozens of assessments without blowing context windows.
 
-> **Core thesis:** Stop treating an assessment as a flat document or a one-size-fits-all analytical checklist. Treat it as a **versioned, graph-linked analytical state object** where *hypothesis-neutral evidence*, *question-matched analytical outputs*, *the AI's initial call*, *saved source snapshots*, and *evidence-backed human sign-off* stay distinct and auditable.
+> **You never write or hand-edit the JSON.** Your AI agent maintains the structured assessment record behind the scenes; you interact through plain chat and rendered Markdown briefs.
 
 ---
 
-## Why Ashlar?
+## Why Not Just Prompt ChatGPT or Claude?
 
-AI agents can take on a much larger share of Cyber Threat Intelligence work: gathering reporting, mapping indicators, checking past assessments, and drafting structured analyses. That frees human analysts to spend their time on judgment, prioritisation, and acting on findings rather than assembling every draft from scratch.
+Pasting two vendor blogs into a chat window produces readable prose fast, but it fails in predictable ways on real CTI work. Ashlar replaces prompt-hoping with repeatable checks and real worked examples:
 
-Without structure, though, AI-generated reports are hard to trust and slow to review. Reviewers end up reading walls of prose, struggling to tell original reporting apart from articles repeating the same claim, getting anchored by a confident-sounding AI summary, and losing track of which downstream assessments depend on an assumption that later turns out to be wrong. Ashlar gives agents a structured format and repeatable workflow so they can do deeper threat intelligence work while producing records that humans can review quickly, challenge without bias, and revisit cleanly over time.
+| What Goes Wrong With Vanilla AI Prompting | What Ashlar Enforces Instead | Worked Example |
+| :--- | :--- | :--- |
+| **Treats reposts as corroboration.** Three articles summarizing the same report look like three independent sources. | Tags derivative items with `derived_from`, zero-weights circular rows, and reports `unique_source_count` separately from total evidence count. | [`ASM-2026-001` PromptLock](examples/promptlock-circularity-audit.json) (`superseded` v1 → [`v2 amended`](examples/promptlock-circularity-audit-v2.json) after NYU Tandon clarified it was a lab prototype) |
+| **Writes confidently on tied or thin evidence.** Fluent prose picks a favorite narrative even when the facts cannot separate two explanations. | Runs deterministic ACH scoring (`recalc-ach`), flags exact ties and narrow margins (`close_call: true`), and highlights single-vendor concentration. | [`ASM-2026-002` UNC6201 / GRIMBOLT](examples/unc6201-grimbolt-attribution.json) (`H1=0` vs. `H2=0` tie across 1 unique source, `GTIG`) |
+| **Guesses instead of stopping.** Asks for a merge/split verdict even when decisive infrastructure or operator pivots are missing. | Halts cleanly at `status: "collection-gap"` with concrete gaps while *still* providing a no-regrets `interim_posture` for SOC/IR. | [`ASM-2026-004` UNC6040 → UNC6240](examples/unc6040-unc6240-handoff-gap.json) (halted pending infra, wallet, and OAuth log pivots) |
+| **Forgets what depends on old assumptions.** When an upstream claim breaks, nobody knows which downstream calls are affected. | Links assessments to stable assumption anchors (`ASM-ID#A#`) so one `blast-radius` command flags affected downstream records. | [`ASM-2026-002#A3`](examples/unc6201-grimbolt-attribution.json) → [`ASM-2026-003` Hunt Prioritisation](examples/virtualization-hunt-prioritization.json) |
+
+---
+
+## What It Actually Looks Like
+
+Before you ever see the AI's conclusion, probability, or narrative, Ashlar renders a **strict blind review brief** so you can read the neutral evidence and make an unanchored call first. Here is a real excerpt from `python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind`:
+
+```markdown
+# ASM-2026-002 (v1) — [UNANCHORED BLIND REVIEW VIEW — STRICT]
+
+**Status:** `ai-candidate` | **Tier:** `3` | **Claim Type:** `attribution`
+
+> *Strict blind mode: AI probability, confidence, narrative, ACH cell scores/reasoning, pivotal row hints, local KAC statements, non-ACH AI ratings/framings, Devil's Advocacy, directional links, and skill_chain are hidden until reveal.*
+
+## Decision Context (So What?)
+**Decision at Stake:** Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses. | **Differential:** `high`
+- **Decision Path A:** Maintain distinct cluster tracking; share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
+- **Decision Path B:** Consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+  *(Decision path order deterministically randomised in blind view.)*
+
+## Evidence & Source Grading (Hypothesis-Neutral)
+**Unique Independent Sources:** `1` (from `9` evidence items; single-source concentration: review corroboration gaps)
+...
+
+## SAT: Analysis of Competing Hypotheses (ACH) *(workpaper: `workpapers/ASM-2026-002.ach.json`)*
+
+| Hypothesis | Label | Null/Alt? |
+| :--- | :--- | :---: |
+| `H1` | Direct UNC5221 Tooling Evolution | No |
+| `H2` | Distinct PRC-Nexus Cluster Sharing Quartermaster/Tooling Pipeline | No |
+| `H3` | Unrelated Opportunistic / Leaked Appliance Tooling | Yes |
+
+> *ACH cell scores and AI reasoning hidden in strict-blind mode so reviewers can score rows unanchored.*
+
+| Ev | Wt | `H1` | `H2` | `H3` | AI Reasoning / Overrides |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `E1` | `high` `[grp:gtig-mandiant]` | ` ` | ` ` | ` ` | *(hidden in strict-blind mode)* |
+| `E2` | `medium` `[grp:gtig-mandiant]` | ` ` | ` ` | ` ` | *(hidden in strict-blind mode)* |
+...
+
+## SAT: Key Assumptions Check (KAC)
+> *3 local key assumption(s) hidden in strict-blind mode (high: 1, medium: 2) to avoid telegraphing the AI's leading call. Inspect statements in Stage 2 after recording your blind call.*
+
+## SAT: Indicators & Signposts
+> *Signpost direction and target hypothesis hidden in blind mode to prevent anchoring.*
+```
+
+<details>
+<summary><strong>Preview stakeholder output (<code>render --consumer</code>)</strong></summary>
+
+```markdown
+# ASM-2026-002 (v1) — Attribution — [CONSUMER BRIEF]
+
+**Status:** `ai-candidate` | **Tier:** `3` | **Effective PHIA:** Realistic Possibility (≈40% to <50%) (`realistic-possibility`) | **Confidence:** `low` | **Set By:** `ai-unreviewed`
+**Created:** `2026-02-20T16:00:00Z`
+
+> **WARNING — UNREVIEWED AI DRAFT:** Pending human verification and sign-off. Do not distribute externally or trigger high-impact actions without analyst review.
+
+## Claim & Grounded Narrative
+> UNC6201 shares PRC-nexus tooling lineage with UNC5221 (direct evolution and shared-quartermaster supply tie), ruling out unrelated opportunistic reuse.
+
+Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) and distinct quartermaster-supplied clustering (H2=0) tied, consistent with documented PRC contractor sharing [E9] yet unresolved on single-vendor GTIG reporting.
+
+**Scope:** Dell RecoverPoint for VMs / VMware ESXi zero-day espionage attribution · **Timeframe:** 2024-Q2 to 2026-Q1 · **Question:** Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling?
+
+## Decision Context (So What?)
+**Decision at Stake:** Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses. | **Differential:** `high`
+- **Consumers:** `detection-engineering`, `incident-response`, `executive-risk`
+- **If Leading Holds:** Maintain distinct cluster tracking; share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
+- **If Alternative Holds:** Consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+
+## Key Sources & Evidence
+**Unique Independent Sources:** `1` (from `9` evidence items; single-source concentration: review corroboration gaps)
+
+| ID | Source | Grade | Summary |
+| :--- | :--- | :--- | :--- |
+| `E1` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day) | primary · B2 | Starting around September 2025, UNC6201 transitioned from older BRICKSTORM binaries to GRIMBOLT, a C# native-AOT backdoor, on compromised Dell RecoverPoint appliances. |
+| `E2` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/brickstorm-espionage-campaign) | primary · B2 | UNC5221 conducted long-dwell (393-day avg) Go-based BRICKSTORM intrusions against VMware vCenter/ESXi and edge appliances using vami-httpd masquerading across legal, SaaS, BPO, and tech verticals. |
+| `E3` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cve-2026-22769) | primary · B2 | UNC6201 actively exploited CVE-2026-22769 (CVSS 10.0 hardcoded-credential flaw in Dell RecoverPoint for VMs) as a zero-day since at least mid-2024 for root appliance access. |
+| `E4` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#ghost-nics) | primary · B2 | UNC6201 pivoted stealthily into VMware ESXi via unauthorized hidden virtual network interfaces ('Ghost NICs') and iptables Single Packet Authorization (SPA). |
+| `E5` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#malware-families) | primary · B2 | UNC6201 intrusions deployed SLAYSTYLE alongside BRICKSTORM and GRIMBOLT on targeted backup/disaster-recovery appliances. |
+| `E6` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cluster-overlap) | primary · B2 | GTIG/Mandiant explicitly cited 'notable overlaps' in tradecraft, tooling, and operational focus with UNC5221 while maintaining UNC6201 as a distinct cluster. |
+| `E7` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#grimbolt-aot) | primary · B2 | Tooling shifted from Go-based BRICKSTORM to C# native Ahead-of-Time (AOT) compiled GRIMBOLT, suited for resource-constrained appliances and complicating static analysis. |
+| `E8` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#infrastructure-caveat) | primary · B2 | Public reporting discloses zero shared C2 infrastructure, cryptographic keys, or registrar records directly tying UNC6201 operations to historical UNC5221 infrastructure. |
+| `E9` | [www.justice.gov](https://www.justice.gov/opa/pr/justice-department-charges-12-chinese-contract-hackers-and-law-enforcement-officers-global) | corroborated · B2 | U.S. DOJ indictments of Chinese contract hackers document PRC private contractors and enablers supplying shared tooling and operational support across distinct state-aligned clusters. |
+
+## SAT: Quality of Information (`overall_quality: moderate`)
+- **Corroboration Gaps:**
+  - No independent second-vendor IR or telemetry corroborating UNC6201 RecoverPoint intrusions or GRIMBOLT code lineage.
+  - No published C2 domains/IPs, TLS certificates, cryptographic keys, or registrar records linking UNC6201 to UNC5221.
+  - No public binary hashes, compiler metadata, or SLAYSTYLE/BRICKSTORM/GRIMBOLT code-sharing metrics.
+- **Deception Cautions:**
+  - Shared tooling or intentional infrastructure segregation across PRC-nexus operators can mimic either distinct clusters or single-cluster evolution.
+
+## SAT: Key Assumptions Check (KAC)
+- **`ASM-2026-002#A1`** (fragility: `high`, status: `unverified`): Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects shared quartermaster supply across distinct clusters rather than direct single-cluster evolution. — *If wrong:* Breaks the H1/H2 tie cleanly in favor of direct UNC5221 tooling evolution, collapsing separate-cluster tracking and merging historical UNC5221 detections into UNC6201.
+- **`ASM-2026-002#A2`** (fragility: `medium`, status: `unverified`): GTIG/Mandiant's non-publication of shared C2/crypto/registrar pivots reflects genuine cluster separation rather than redaction or operational C2 segregation. — *If wrong:* Eliminates the main qualitative rationale for tracking UNC6201 and UNC5221 as separate operational clusters pending disclosure.
+- **`ASM-2026-002#A3`** (fragility: `medium`, status: `unverified`): BRICKSTORM/GRIMBOLT appliance and ESXi Ghost-NIC/SPA tradecraft represents active, repeatable targeting rather than an isolated one-off. — *If wrong:* Reduces downstream urgency for broad ESXi/appliance Ghost-NIC hunting relative to routine patch backlog.
+
+## SAT: Indicators & Signposts
+- **`S1`** (`strengthens` → Direct UNC5221 Tooling Evolution): Second independent victim set exhibits GRIMBOLT with C2 infrastructure, TLS fingerprints, or registrar accounts overlapping historical UNC5221 BRICKSTORM ops.
+- **`S2`** (`strengthens` → Distinct PRC-Nexus Cluster Sharing Quartermaster/Tooling Pipeline): GRIMBOLT or SLAYSTYLE appears in a separate PRC-nexus cluster with distinct victimology, tasking cadence, and unrelated C2 lineage.
+- **`S3`** (`weakens` → Distinct PRC-Nexus Cluster Sharing Quartermaster/Tooling Pipeline): Telemetry shows CVE-2026-22769 exploitation paired with ESXi Ghost NICs and iptables SPA matching UNC5221's legal/SaaS/BPO/tech targeting.
+- **`S4`** (`invalidates` → Direct UNC5221 Tooling Evolution): Public disclosure or dark-web listing shows GRIMBOLT or BRICKSTORM source/builder sold to opportunistic or financially motivated actors.
+
+---
+*Provenance:* author_type=`ai`, agent_id=`ashlar:cti-assess:v0.1.0`, skill_chain=`quality-of-info`, `ach`, `kac`, `devils-advocacy`, `indicators-signposts`
+```
+
+</details>
+
+---
+
+## Start Lightweight, Add Rigor Only When Stakes Demand It
+
+Ashlar uses **progressive rigor** so a solo Tuesday triage doesn't pay Tier 3 governance overhead:
+
+1. **Day 1 — Solo / Daily Triage (Tier 1, e.g., [clickfix-lure-triage.json](examples/clickfix-lure-triage.json)):** Ask a plain-language question in chat. Ashlar skips heavy SATs (`quality-of-info` only), checks single-source exposure, and returns a concise triage brief—zero config required.
+2. **Month 2 — Compounding Memory (Tier 2):** Saved assessments build an indexed, searchable local archive (`index.jsonl`) and assumption graph (`blast-radius`) so your AI stops contradicting last month's call and flags downstream work when an old assumption breaks.
+3. **Optional — High-Stakes & Team Governance (Tier 3):** Turn on strict blind review, deterministic ACH matrices, two-reviewer sign-off, Brier outcome calibration, and STIX 2.1 export only when the decision cost justifies it.
+
+---
+
+## What Ashlar Enforces (and What It Doesn't)
+
+Putting LLM prose inside JSON does not magically make an AI smarter—Ashlar is candid about where code helps and where human judgment stays essential:
+
+- **Mechanically enforced by schema & CLI:** deterministic ACH math and tie/close-call checks, zero-weighting of circular (`derived_from`) sources, SHA-256 verification of local source snapshots, hard `collection-gap` halts (probability/confidence stay `null`), strict `--blind` hiding of AI conclusions/scores before review, and append-only chained `audit_hash` review logs.
+- **Still requires human judgment:** initial source grades (`B2`, `primary`, etc.) and ACH cell scores remain marked `UNREVIEWED AI DRAFT` until a human spot-checks the evidence and signs off. In single-chat AI clients without isolated subagents, phase separation is *artefact-locked* (degraded) rather than true attention isolation.
+
+---
+
+## Quickstart
+
+### 1. Kick Off an Assessment With Your AI Agent
+
+Open this repository in any `SKILL.md` / `AGENTS.md`-compatible AI client (Antigravity, Claude Code, Codex, Gemini CLI, Cursor, etc.), or copy `.agents/skills/` into your own workspace. Ashlar defaults to **OSINT and user-supplied inputs only**; optionally edit [templates/requirements.md](templates/requirements.md) to declare your consumers, scope, and any configured tools.
+
+Ask a plain-language threat intelligence question (naming `cti-assess` explicitly is optional in AI clients that auto-discover skills or `AGENTS.md`, and useful when forcing invocation):
+
+- **Quick daily triage (Tier 1):** `"Does this vendor ClickFix overview introduce anything novel that changes our current sprint or playbooks? [link or file]"`
+- **Threat actor activity:** `"Is APT41 still active? Focus on the last 12 months of public reporting for our IR and detection teams."`
+- **Indicator / artefact clustering:** `"Are these indicators and artefacts one threat actor, or multiple ones?"` *(paste IOCs, URLs, or attach local files)*
+- **External report or dossier audit:** `"Use cti-assess to audit this vendor blog / enrichment dossier and check for circular reporting: [link or file]"`
+- **On-demand critique:** `"Run Devil's Advocacy on examples/unc6201-grimbolt-attribution.json (ASM-2026-002)."`
+
+**What happens next:**
+1. **Quick scoping:** If critical context is missing (e.g., ambiguous artefacts, timeframe, or decision stakes), the agent asks 1-2 brief clarifying questions. Otherwise, it states reasonable inferred defaults and gets started.
+2. **Adaptive analysis (or clean halt):** The agent extracts hypothesis-neutral facts, runs only the SATs that fit your question, and computes any ACH scores deterministically via `recalc-ach`. If evidence is missing or non-diagnostic, it halts with `status: "collection-gap"` and lists what is needed instead of guessing.
+3. **Saved to `assessments/` by default:** Draft JSON records are saved in `assessments/` along with raw staged inputs/dossiers (`inputs/`, automatically skipped by `validate` and `index`), local snapshots (`snapshots/`), workpapers (`workpapers/`), and the local `index.jsonl`. That folder is just the default; tell your agent to use another directory or pass `--dir <path>` to the CLI. `assessments/` is created on demand and **gitignored by default** so internal or Traffic Light Protocol [TLP]-restricted CTI is not committed accidentally (remove `assessments/` from `.gitignore` if your team uses a private fork as a Git-tracked archive).
+4. **Read & review in Markdown:** View rendered briefs directly in chat—or redirect `render` output to `.md` files to browse alongside your notes in Obsidian or VS Code. The agent shows the **strict** unanchored `render --blind` brief first (see [docs/methodology.md §4](docs/methodology.md#4-anti-anchoring-human-audit-workflow)) before revealing `ai_judgment`, so you can record your decision via `review --interactive`.
+
+### 2. Setup, Optional Dependencies, and CLI Quickstart
+
+Requires **Python 3.10+**. JSON workflows run on the pure standard library (`python scripts/cti_assess.py ...`, or `python3` on macOS/Linux). For full JSON Schema Draft 2020-12 validation (`jsonschema`) and the `cti-assess` console command, install editably:
+
+```sh
+python -m pip install -e ".[full]"
+python -m unittest discover -s tests -q
+```
+
+Common commands (use forward slashes across Windows, macOS, and Linux):
+
+```sh
+python scripts/cti_assess.py validate examples
+python scripts/cti_assess.py render examples/clickfix-lure-triage.json --blind
+python scripts/cti_assess.py render examples/clickfix-lure-triage.json --consumer
+python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind
+python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --consumer
+python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json --interactive --dry-run
+python scripts/cti_assess.py snapshot path/to/raw.md --out assessments/snapshots/ASM-2026-010-E1.md --relative-to assessments
+python scripts/cti_assess.py index --dir examples --stats
+python scripts/cti_assess.py query --dir examples --fragile-only --active-only --format table
+python scripts/cti_assess.py project examples/unc6201-grimbolt-attribution.json --level l2 --neutral
+python scripts/cti_assess.py blast-radius --target "ASM-2026-002#A3" --dir examples   # #A3 targets assumption A3 on ASM-2026-002
+python scripts/cti_assess.py export-stix examples/unc6201-grimbolt-attribution.json
+python scripts/cti_assess.py eval examples
+python scripts/cti_assess.py calibration --dir tests/fixtures
+```
+
+<details>
+<summary><strong>Scriptable / non-interactive review flags</strong></summary>
+
+```sh
+python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json --decision amend --reviewer analyst:you --confidence moderate --rationale "Adjusted confidence after source review" --verified-evidence E6,E8 --reviewed-assumptions A1 --alternative-considered "Direct UNC5221 evolution remains plausible" --unanchored --dry-run
+```
+
+</details>
+
+Run `python scripts/cti_assess.py --help` to see all available subcommands (including lifecycle commands `start-review`, `supersede`, `resolve`, and `recalc-ach`).
 
 ---
 
@@ -46,28 +241,18 @@ flowchart TD
     GAP -.->|"collection tasking"| REV
 ```
 
-- **Evidence Sources** hold links to original reporting, threat intelligence platforms, SIEM queries, or local files. Technical sources can also save a hashed local snapshot so reviewers and agents can inspect the exact source text later without copying raw dumps into the assessment itself.
-- **Structured Assessment** is a single JSON record containing the decision context, the claim, the AI's draft judgment, only the Structured Analytic Techniques (SATs) that fit the question, any unresolved collection gaps, and links to related assessments or shared assumptions.
-- **Human Review & Audit Log** records every human decision in an append-only list alongside what the reviewer actually checked. Keeping this separate from the draft prevents silent edits and makes it easy to compare AI calls against final human calls later.
+- **Core thesis:** Treat an assessment as a **versioned, graph-linked analytical state object** where *hypothesis-neutral evidence*, *question-matched analytical outputs*, *the AI's initial call*, *saved source snapshots*, and *evidence-backed human sign-off* stay distinct and auditable.
+- **Evidence Sources** hold links to original reporting, threat intelligence platforms, SIEM queries, or local files, with optional hashed local snapshots so reviewers and agents can inspect original text later without bloating the main JSON.
+- **Structured Assessment** is a single JSON record containing decision context, neutral evidence, the AI's draft judgment, only the SATs that fit the question, any unresolved collection gaps, and links to related records or shared assumptions.
+- **Human Review & Audit Log** keeps human decisions in an append-only list alongside what was checked—preserving both the AI's original call and the human's final call for audit and Brier calibration without needing a new database.
 
----
-
-## Core Guarantees (Enforced by Schema & CLI)
-
-1. **Match the method to the question, and stop when evidence is missing.** The workflow picks only the analytical techniques that fit the question and the decision at stake. If the available evidence is not strong enough to support a call, the agent halts and records the specific collection gaps instead of guessing.
-2. **Keep facts separate from interpretation.** Evidence is captured neutrally at extraction time, without tagging items as "supports" or "contradicts" upfront. Technical sources can also be saved as hashed local snapshots so reviewers and agents can inspect original text later without bloating the main file.
-3. **AI drafts the assessment; humans approve the record.** Agents produce a full draft judgment (using separate probability and confidence scales), while any raw model scores stay separate from formal intelligence judgments. Nothing becomes an endorsed or amended assessment until a human signs off and notes which evidence, assumptions, and alternatives they checked.
-4. **Catch circular reporting and close calls automatically.** Sources that simply repeat an earlier report are zero-weighted so the same claim is not counted twice. For competing-hypotheses tables, a deterministic script calculates the scores and flags narrow margins ("close calls"), warning when high confidence contradicts a close result.
-5. **Preserve history and never overwrite the AI's original call.** When a human overrides or amends an assessment, both the AI's initial call and the human's final call remain side by side for audit and calibration. Significant updates mint a new version linked to the prior one instead of silently editing past records.
-6. **Work with existing tools without a new database.** Ashlar is an **assessment standard and audit ledger, not an IOC-lookup or enrichment runner**. It sits alongside external collection/enrichment skill packs, MCP servers, and Threat Intelligence Platforms (TIPs) so findings produced elsewhere can be stored, stress-tested, blind-reviewed, and tracked in plain JSON files referencing OpenCTI, MISP, Vertex Synapse, STIX 2.1, SIEMs, or web URLs via standard URIs. Assessments can also link to shared assumptions in other assessments so teams can see what is affected if an upstream assumption breaks.
+Ashlar is an **assessment standard and audit ledger, not an IOC-lookup or enrichment runner**. It sits alongside external collection/enrichment skill packs, MCP servers, and TIPs (OpenCTI, MISP, Vertex Synapse, STIX 2.1, SIEMs) using standard URIs.
 
 ---
 
 ## Context-Window Optimisation (`L0` / `L1` / `L2`)
 
-Threat intelligence archives grow quickly, and AI agents often need to scan dozens of past assessments to spot contradictions, reuse existing assumptions, or check whether new reporting affects earlier conclusions. Loading full write-ups, large hypothesis matrices, and raw source dumps for every record would quickly exhaust an agent's context window.
-
-To avoid that, Ashlar splits data into three tiers: hot (`L0`), warm (`L1`), and cold (`L2`). Agents scan the compact index first to find relevant records and shared assumptions, read the warm assessment file for working context, and pull heavy workpapers or raw snapshots only when doing deep analysis on a specific assessment.
+Threat intelligence archives grow quickly, and loading full write-ups, large hypothesis matrices, and raw source dumps for every record would quickly exhaust an agent's context window. Ashlar splits data into three tiers so agents scan the compact index first and load heavy detail only when inspecting a specific assessment:
 
 | Tier | Artefact | Typical Size | Purpose |
 | :--- | :--- | :---: | :--- |
@@ -77,54 +262,8 @@ To avoid that, Ashlar splits data into three tiers: hot (`L0`), warm (`L1`), and
 
 ---
 
-## Quickstart
+## Agent-Agnostic SAT Skills (`.agents/skills/`)
 
-### 1. Kick Off an Assessment With Your AI Agent
-
-Open this repository in any `SKILL.md` / `AGENTS.md`-compatible AI client (Antigravity, Claude Code, Codex, Gemini CLI, Cursor, etc.), or copy `.agents/skills/` into your own workspace. Ashlar defaults to **OSINT and user-supplied inputs only**; optionally edit [templates/requirements.md](templates/requirements.md) to declare your consumers, scope, and any configured tools.
-
-Ask a plain-language threat intelligence question (naming `cti-assess` explicitly is optional in AI clients that auto-discover skills or `AGENTS.md`, and useful when forcing invocation):
-
-- **Threat actor activity:** `"Is APT41 still active? Focus on the last 12 months of public reporting for our IR and detection teams."`
-- **Indicator / artefact clustering:** `"Are these indicators and artefacts one threat actor, or multiple ones?"` *(paste IOCs, URLs, or attach local files)*
-- **External report or dossier audit:** `"Use cti-assess to audit this vendor blog / enrichment dossier and check for circular reporting: [link or file]"`
-- **On-demand critique:** `"Run Devil's Advocacy on examples/unc6201-grimbolt-attribution.json (ASM-2026-002)."`
-
-**What happens next:**
-1. **Quick scoping:** If critical context is missing (e.g., ambiguous artefacts, timeframe, or decision stakes), the agent asks 1-2 brief clarifying questions. Otherwise, it states reasonable inferred defaults and gets started.
-2. **Adaptive analysis (or clean halt):** The agent extracts hypothesis-neutral facts, runs only the SATs that fit your question, and computes any ACH scores deterministically via `recalc-ach`. If evidence is missing or non-diagnostic, it halts with `status: "collection-gap"` and lists what is needed instead of guessing.
-3. **Saved to `assessments/` by default:** Draft JSON records are saved in `assessments/` along with raw staged inputs/dossiers (`inputs/`, automatically skipped by `validate` and `index`), local snapshots (`snapshots/`), workpapers (`workpapers/`), and the local `index.jsonl`. That folder is just the default; tell your agent to use another directory or pass `--dir <path>` to the CLI if you prefer to store outputs elsewhere. `assessments/` is created on demand and **gitignored by default** so internal or Traffic Light Protocol [TLP]-restricted CTI is not committed accidentally (remove `assessments/` from `.gitignore` if your team uses a private fork as a Git-tracked archive).
-4. **Blind-first human review:** The agent validates the record and shows the **strict** unanchored `render --blind` brief first (see [docs/methodology.md §4](docs/methodology.md#4-anti-anchoring-human-audit-workflow) for the canonical strict vs. `--light-blind` visibility matrix) before revealing `ai_judgment`, so you can record your decision via `review` (or `review --interactive`).
-
-### 2. Setup, Optional Dependencies, and CLI Quickstart
-
-Requires **Python 3.10+**. JSON workflows run on the pure standard library (`python scripts/cti_assess.py ...`, or `python3` on macOS/Linux). For full JSON Schema Draft 2020-12 validation (`jsonschema`) and the `cti-assess` console command, install editably:
-
-```sh
-python -m pip install -e ".[full]"
-python -m unittest discover -s tests -q
-```
-
-Common commands (use forward slashes across Windows, macOS, and Linux):
-
-```sh
-python scripts/cti_assess.py validate examples
-python scripts/cti_assess.py snapshot path/to/raw.md --out assessments/snapshots/ASM-2026-010-E1.md --relative-to assessments
-python scripts/cti_assess.py index --dir examples --stats
-python scripts/cti_assess.py query --dir examples --fragile-only --active-only --format table
-python scripts/cti_assess.py project examples/unc6201-grimbolt-attribution.json --level l2 --neutral
-python scripts/cti_assess.py blast-radius --target "ASM-2026-002#A3" --dir examples   # #A3 targets assumption A3 on ASM-2026-002
-python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind
-python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --consumer
-python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json --decision amend --reviewer analyst:you --confidence moderate --rationale "Adjusted confidence after source review" --verified-evidence E6,E8 --reviewed-assumptions A1 --alternative-considered "Direct UNC5221 evolution remains plausible" --unanchored --dry-run
-python scripts/cti_assess.py export-stix examples/unc6201-grimbolt-attribution.json
-python scripts/cti_assess.py eval examples
-python scripts/cti_assess.py calibration --dir tests/fixtures
-```
-
-Run `python scripts/cti_assess.py --help` to see all available subcommands (including lifecycle commands `start-review`, `supersede`, `resolve`, and `recalc-ach`).
-
-### 3. Agent-Agnostic SAT Skills (`.agents/skills/`)
 Composable skills in open `SKILL.md` format (Antigravity, Claude Code, Codex, Gemini CLI, Cursor, or custom Python/MCP orchestrators):
 - `cti-assess`: Adaptive Lead Analyst Router (`decision_context`, `L0` assumption dedup, explicit `collection-gap` stops, blind review)
 - `cti-sat-quality-of-info`: Hypothesis-neutral extraction, source reliability/credibility, circularity (`derived_from`), deception flags
@@ -151,7 +290,7 @@ Composable skills in open `SKILL.md` format (Antigravity, Claude Code, Codex, Ge
 | [schema/assessment.schema.json](schema/assessment.schema.json) | Formal JSON Schema used to validate every assessment file |
 | [scripts/cti_assess.py](scripts/cti_assess.py) | Command-line tool (Python stdlib-first) to validate, snapshot, index, render blind reviews, record decisions, check impact, and track calibration |
 | [templates/](templates/) | Starter JSON templates for Tier 1-3 assessments, [templates/README.md](templates/README.md), and an editable [requirements.md](templates/requirements.md) workspace context template |
-| [examples/](examples/) | Real-world example assessments, saved source snapshots, ACH workpapers, and a walkthrough guide ([worked-example-assessment.md](examples/worked-example-assessment.md)) |
+| [examples/](examples/) | Real-world example assessments (Tier 1-3), saved source snapshots, ACH workpapers, and a walkthrough guide ([worked-example-assessment.md](examples/worked-example-assessment.md)) |
 | [tests/](tests/) | Automated test suite and synthetic fixtures verifying schema rules, snapshots, blind rendering, sensitivity maths, and calibration |
 | [REFERENCES.md](REFERENCES.md) | Links to primary sources and specifications for every referenced intelligence and data standard |
 

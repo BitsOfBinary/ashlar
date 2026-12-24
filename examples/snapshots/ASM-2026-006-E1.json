@@ -1,0 +1,17 @@
+{
+  "snapshot_for": "ASM-2026-006#E1",
+  "source_type": "primary_vendor_blog",
+  "publisher": "Microsoft Threat Intelligence",
+  "title": "Think before you Click(Fix): Analyzing the ClickFix social engineering technique",
+  "url": "https://www.microsoft.com/en-us/security/blog/2025/08/21/think-before-you-clickfix-analyzing-the-clickfix-social-engineering-technique/",
+  "published_at": "2025-08-21",
+  "triage_window": "2025-08-22",
+  "key_observations": [
+    "ClickFix social-engineering lures present fake CAPTCHA prompts or browser/document error dialogs instructing users to copy and execute a clipboard command.",
+    "Victims are directed to paste commands into the Windows Run dialog (Win+R), terminal windows, or invoke living-off-the-land binaries (LOLBins) such as mshta and PowerShell.",
+    "Adopted broadly across multiple commodity infostealer and remote access trojan (RAT) delivery campaigns rather than tied to a single operator.",
+    "Relies on user-initiated execution of built-in OS tools rather than exploiting a novel operating-system zero-day.",
+    "Recommended defensive focus centers on established behavioral detections (RunMRU / explorer-to-PowerShell or mshta execution chains), PowerShell/command-line telemetry, and browser/endpoint hardening."
+  ],
+  "caveat": "Single-vendor public overview summarizing observed ClickFix tradecraft; does not verify organization-specific EDR rule coverage or alert enablement."
+}

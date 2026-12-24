@@ -87,6 +87,9 @@
     "author_type": "ai",
     "agent_id": "ashlar:template:tier2",
     "model": null,
+    "reasoning_effort": null,
+    "model_source": null,
+    "execution_mode": null,
     "prompt_or_workflow_ref": null,
     "prompt_template_hash": null,
     "skill_chain": [

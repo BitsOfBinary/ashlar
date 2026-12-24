@@ -7,6 +7,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -506,6 +507,166 @@ class TestLifecycleAndCli(unittest.TestCase):
         self.assertGreaterEqual(
             by_id_ver["ASM-2026-001@promptlock-circularity-audit-v2.json"]["unique_source_count"], 2
         )
+
+    def test_stamp_provenance_l0_query_supersede_and_calibration_by_model(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            p = d / "a1.json"
+            rec = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "team-governed-resolved.json"))
+            rec["status"] = "ai-candidate"
+            rec["reviews"] = []
+            rec["judgment"]["effective_judgment"]["set_by"] = "ai-unreviewed"
+            rec["judgment"]["calibration"] = {"outcome": None, "resolved_at": None, "resolved_by": None, "resolution_note": None}
+            rec["team_governance"]["dissemination_clearance"] = "internal-draft"
+            rec["provenance"]["model"] = None
+            rec["provenance"]["reasoning_effort"] = None
+            rec["provenance"]["model_source"] = None
+            rec["provenance"]["execution_mode"] = None
+            cti_assess.save_json(p, rec)
+
+            # L0 omits null model provenance fields
+            l0_empty = cti_assess.build_l0_entry(rec, p, base_dir=d)
+            for k in ("model", "reasoning_effort", "execution_mode"):
+                self.assertNotIn(k, l0_empty)
+
+            # No-op stamp fails cleanly
+            with unittest.mock.patch.dict(os.environ, {}, clear=True):
+                s_noop, e_noop, _ = cti_assess.stamp_provenance_record(p)
+            self.assertFalse(s_noop["saved"])
+            self.assertTrue(e_noop)
+
+            # Env vars infer model_source='runtime' and normalize xhigh->max
+            with unittest.mock.patch.dict(
+                os.environ,
+                {
+                    "ASHLAR_MODEL": "anthropic/claude-opus-4-6",
+                    "ASHLAR_REASONING_EFFORT": "xhigh",
+                    "ASHLAR_EXECUTION_MODE": "isolated-subagents",
+                },
+                clear=True,
+            ):
+                s_env, e_env, w_env = cti_assess.stamp_provenance_record(p)
+            self.assertEqual(e_env, [], e_env)
+            self.assertTrue(s_env["saved"])
+            self.assertEqual(s_env["provenance"]["model"], "anthropic/claude-opus-4-6")
+            self.assertEqual(s_env["provenance"]["reasoning_effort"], "max")
+            self.assertEqual(s_env["provenance"]["model_source"], "runtime")
+            self.assertEqual(s_env["provenance"]["execution_mode"], "isolated-subagents")
+            self.assertTrue(any("xhigh" in w and "max" in w for w in w_env), w_env)
+
+            # CLI flags override env vars and infer model_source='user-declared', minimal->low
+            with unittest.mock.patch.dict(
+                os.environ,
+                {"ASHLAR_MODEL": "env-model", "ASHLAR_REASONING_EFFORT": "high"},
+                clear=True,
+            ):
+                s_cli, e_cli, w_cli = cti_assess.stamp_provenance_record(
+                    p, model="google/gemini-2.5-pro", reasoning_effort="minimal"
+                )
+            self.assertEqual(e_cli, [], e_cli)
+            self.assertEqual(s_cli["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(s_cli["provenance"]["reasoning_effort"], "low")
+            self.assertEqual(s_cli["provenance"]["model_source"], "user-declared")
+            self.assertTrue(any("minimal" in w and "low" in w for w in w_cli), w_cli)
+
+            # L0 includes non-null model provenance with bounded token overhead
+            l0_filled = cti_assess.build_l0_entry(cti_assess.load_record(p), p, base_dir=d)
+            self.assertEqual(l0_filled["model"], "google/gemini-2.5-pro")
+            self.assertEqual(l0_filled["reasoning_effort"], "low")
+            self.assertEqual(l0_filled["execution_mode"], "isolated-subagents")
+            self.assertLessEqual(l0_filled["approx_tokens"] - l0_empty["approx_tokens"], 35)
+
+            q_mod = cti_assess.query_index(d, model="gemini", reasoning_effort="low", refresh=True)
+            self.assertEqual(q_mod["match_count"], 1)
+            self.assertEqual(cti_assess.query_index(d, model="opus")["match_count"], 0)
+            with self.assertRaises(ValueError):
+                cti_assess.query_index(d, reasoning_effort="turbo")
+
+            # supersede clears model provenance by default
+            v2_clear = d / "a2-clear.json"
+            p_sup_src = d / "src-clear.json"
+            shutil.copy2(p, p_sup_src)
+            _, se_c, _ = cti_assess.supersede_record(
+                p_sup_src, out_path=v2_clear, reviewer="lead:a", rationale="Fresh run"
+            )
+            self.assertEqual(se_c, [], se_c)
+            v2c = cti_assess.load_record(v2_clear)
+            for k in ("model", "reasoning_effort", "model_source", "execution_mode"):
+                self.assertIsNone(v2c["provenance"][k])
+
+            # supersede honors --keep-model-provenance and explicit overrides
+            v2_keep = d / "a2-keep.json"
+            p_keep_src = d / "src-keep.json"
+            shutil.copy2(p, p_keep_src)
+            _, se_k, _ = cti_assess.supersede_record(
+                p_keep_src,
+                out_path=v2_keep,
+                reviewer="lead:a",
+                rationale="Same model",
+                keep_model_provenance=True,
+            )
+            self.assertEqual(se_k, [], se_k)
+            self.assertEqual(cti_assess.load_record(v2_keep)["provenance"]["model"], "google/gemini-2.5-pro")
+
+            v2_ovr = d / "a2-ovr.json"
+            p_ovr_src = d / "src-ovr.json"
+            shutil.copy2(p, p_ovr_src)
+            _, se_o, _ = cti_assess.supersede_record(
+                p_ovr_src,
+                out_path=v2_ovr,
+                reviewer="lead:a",
+                rationale="Upgraded model",
+                model="anthropic/claude-opus-4-6",
+                reasoning_effort="high",
+                execution_mode="api-pipeline",
+            )
+            self.assertEqual(se_o, [], se_o)
+            v2o_prov = cti_assess.load_record(v2_ovr)["provenance"]
+            self.assertEqual(v2o_prov["model"], "anthropic/claude-opus-4-6")
+            self.assertEqual(v2o_prov["reasoning_effort"], "high")
+            self.assertEqual(v2o_prov["execution_mode"], "api-pipeline")
+            self.assertEqual(v2o_prov["model_source"], "user-declared")
+
+            # Terminal status blocked without --force, allowed with --force; --clear-model resets fields
+            s_term, e_term, _ = cti_assess.stamp_provenance_record(p_sup_src, model="x")
+            self.assertFalse(s_term["saved"])
+            self.assertTrue(e_term)
+            s_clr, e_clr, _ = cti_assess.stamp_provenance_record(p, clear_model=True)
+            self.assertEqual(e_clr, [], e_clr)
+            self.assertIsNone(s_clr["provenance"]["model"])
+            self.assertIsNone(s_clr["provenance"]["reasoning_effort"])
+            self.assertIsNone(s_clr["provenance"]["model_source"])
+
+            # Calibration groups by model@effort, model, and unknown
+            cal_dir = d / "cal"
+            cal_dir.mkdir()
+            for idx, (m_val, e_val, outcome) in enumerate(
+                [
+                    ("frontier-a", "high", "confirmed"),
+                    ("small-b", None, "falsified"),
+                    (None, None, "confirmed"),
+                ],
+                start=1,
+            ):
+                r = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "team-governed-resolved.json"))
+                r["assessment_id"] = f"ASM-CAL-{idx}"
+                r["provenance"]["model"] = m_val
+                r["provenance"]["reasoning_effort"] = e_val
+                r["judgment"]["calibration"]["outcome"] = outcome
+                cti_assess.save_json(cal_dir / f"c{idx}.json", r)
+            cal = cti_assess.compute_calibration(cal_dir)
+            self.assertIn("frontier-a@high", cal["by_model"])
+            self.assertIn("small-b", cal["by_model"])
+            self.assertIn("unknown", cal["by_model"])
+            self.assertIn("frontier-a@high", cal["process_audit"]["by_model"])
+            self.assertEqual(cal["process_audit"]["by_model"]["small-b"]["reviewed"], 1)
+            self.assertEqual({it["model_profile"] for it in cal["items"]}, {"frontier-a@high", "small-b", "unknown"})
+
+            # Templates still validate cleanly
+            for tp in sorted((BASE_DIR / "templates").glob("*.json")):
+                t_rec = cti_assess.load_record(tp)
+                t_errs, _ = cti_assess.validate_record(t_rec, tp)
+                self.assertEqual(t_errs, [], (tp, t_errs))
 
 
 if __name__ == "__main__":

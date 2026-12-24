@@ -490,6 +490,18 @@ def _md_cell(value: Any) -> str:
     return text
 
 
+def _as_dict(val: Any) -> dict[str, Any]:
+    return val if isinstance(val, dict) else {}
+
+
+def _as_opt_dict(val: Any) -> dict[str, Any] | None:
+    return val if isinstance(val, dict) else None
+
+
+def _as_list(val: Any) -> list[Any]:
+    return val if isinstance(val, list) else []
+
+
 def _parse_iso_datetime(value: Any) -> datetime | None:
     """Parse an ISO-8601 / RFC 3339 date-time string with timezone into a UTC datetime."""
     if not isinstance(value, str) or "T" not in value:
@@ -700,7 +712,7 @@ def _find_local_circular_ids(data: dict[str, Any], ev_ids: set[str]) -> set[str]
         if not isinstance(ev, dict):
             continue
         eid = ev.get("id") if isinstance(ev.get("id"), str) and ev.get("id") else None
-        sg = ev.get("source_grading") if isinstance(ev.get("source_grading"), dict) else {}
+        sg = _as_dict(ev.get("source_grading"))
         if any(
             isinstance(ref, str) and _is_local_derived_ref(ref, eid, ev_ids, uri_map)
             for ref in (sg.get("derived_from") or [])
@@ -734,7 +746,7 @@ def _find_all_circular_ids(data: dict[str, Any], ev_ids: set[str]) -> set[str]:
     for ev in data.get("evidence") or []:
         if not isinstance(ev, dict) or not isinstance(ev.get("id"), str) or not ev["id"]:
             continue
-        sg = ev.get("source_grading") if isinstance(ev.get("source_grading"), dict) else {}
+        sg = _as_dict(ev.get("source_grading"))
         if any(
             isinstance(ref, str) and ref.strip() and _is_internal_assessment_ref(ref.strip())
             for ref in (sg.get("derived_from") or [])
@@ -762,9 +774,9 @@ def get_verification_profile(data: dict[str, Any], *, clearance_override: str | 
     """Return tier-proportional review verification profile: 'lightweight', 'standard', or 'strict'."""
     tier_raw = data.get("tier")
     tier = tier_raw if isinstance(tier_raw, int) and not isinstance(tier_raw, bool) else None
-    dec_ctx = data.get("decision_context") if isinstance(data.get("decision_context"), dict) else {}
+    dec_ctx = _as_dict(data.get("decision_context"))
     diff = dec_ctx.get("decision_differential")
-    tg = data.get("team_governance") if isinstance(data.get("team_governance"), dict) else {}
+    tg = _as_dict(data.get("team_governance"))
     eff_clearance = clearance_override if clearance_override is not None else tg.get("dissemination_clearance")
     req_reviewers = tg.get("required_reviewers")
     has_multi_reviewer = isinstance(req_reviewers, int) and not isinstance(req_reviewers, bool) and req_reviewers > 1
@@ -835,7 +847,7 @@ def compute_unique_source_count(data: dict[str, Any]) -> int:
         eid = ev.get("id")
         if not isinstance(eid, str) or not eid:
             continue
-        sg = ev.get("source_grading") if isinstance(ev.get("source_grading"), dict) else {}
+        sg = _as_dict(ev.get("source_grading"))
         for ref in (sg.get("derived_from") or []):
             if (
                 isinstance(ref, str)
@@ -1915,7 +1927,7 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
                         _stdlib_check_str(er, "source_name", eloc, path, errors, required=True, min_len=1)
                         _stdlib_check_str(er, "url", eloc, path, errors, min_len=1)
                         _stdlib_check_str(er, "external_id", eloc, path, errors, min_len=1)
-            for s_ref in (interop.get("stix_refs") if isinstance(interop.get("stix_refs"), list) else []):
+            for s_ref in (_as_list(interop.get("stix_refs"))):
                 if not isinstance(s_ref, str) or not STIX_ID_PATTERN.fullmatch(s_ref):
                     errors.append(f"{path}: Invalid STIX 2.1 ID in interop.stix_refs: '{s_ref}'.")
             if "stix_refs" in interop and not isinstance(interop["stix_refs"], list):
@@ -2084,7 +2096,7 @@ def _validate_evidence(
                     f"{path}: quality-of-info circularity_flags references unknown derived_from_ref '{dref}'."
                 )
 
-    prov = data.get("provenance") if isinstance(data.get("provenance"), dict) else {}
+    prov = _as_dict(data.get("provenance"))
     raw_irefs = prov.get("input_refs")
     for iref in (raw_irefs if isinstance(raw_irefs, list) else []):
         if isinstance(iref, str) and HOME_PATH_PATTERN.search(iref):
@@ -2151,6 +2163,7 @@ def _validate_ach_artifact(
             candidate_wp = resolve_workpaper_path(path, wp_ref)
             if candidate_wp.resolve() in ach_wp_overrides:
                 wp_override_path = candidate_wp
+        wp_path: Path | None = None
         if wp_override_path is not None and ach_wp_overrides is not None:
             rows = ach_wp_overrides[wp_override_path.resolve()]
             wp_path = wp_override_path
@@ -2333,7 +2346,7 @@ def _validate_ach_artifact(
             warnings.append(
                 f"{path}: ACH sensitivity omits computed tied_runner_up_hypothesis_ids={sens['tied_runner_up_hypothesis_ids']}; re-run recalc-ach."
             )
-    judgment = data.get("judgment") if isinstance(data.get("judgment"), dict) else {}
+    judgment = _as_dict(data.get("judgment"))
     if sens["close_call"] and data.get("status") != "collection-gap":
         for label in ("effective_judgment", "ai_judgment"):
             j_obj = judgment.get(label)
@@ -2420,7 +2433,7 @@ def _validate_sat_artifacts(
                     errors.append(f"{path}: sat_artifacts[{art_idx}] workpaper_ref not found or not a file: {art_wp}")
         if tech == "ach":
             seen_h: set[str] = set()
-            for h in (art.get("hypotheses") if isinstance(art.get("hypotheses"), list) else []):
+            for h in (_as_list(art.get("hypotheses"))):
                 if isinstance(h, dict) and isinstance(h.get("id"), str) and h["id"]:
                     hid = h["id"]
                     if hid in seen_h:
@@ -2429,7 +2442,7 @@ def _validate_sat_artifacts(
                     ach_hyp_ids.add(hid)
         elif tech == "scenario-foresight":
             seen_sc: set[str] = set()
-            for sc in (art.get("scenarios") if isinstance(art.get("scenarios"), list) else []):
+            for sc in (_as_list(art.get("scenarios"))):
                 if isinstance(sc, dict) and isinstance(sc.get("id"), str) and sc["id"]:
                     scid = sc["id"]
                     if scid in seen_sc:
@@ -2438,7 +2451,7 @@ def _validate_sat_artifacts(
                     scenario_ids.add(scid)
         elif tech == "indicators-signposts":
             seen_sp: set[str] = set()
-            for sp in (art.get("signposts") if isinstance(art.get("signposts"), list) else []):
+            for sp in (_as_list(art.get("signposts"))):
                 if isinstance(sp, dict) and isinstance(sp.get("id"), str) and sp["id"]:
                     spid = sp["id"]
                     if spid in seen_sp:
@@ -2448,7 +2461,7 @@ def _validate_sat_artifacts(
         elif tech == "chronology":
             if isinstance(art_id, str) and art_id:
                 chronology_artifact_ids.add(art_id)
-            for ev_item in (art.get("events") if isinstance(art.get("events"), list) else []):
+            for ev_item in (_as_list(art.get("events"))):
                 if isinstance(ev_item, dict) and isinstance(ev_item.get("id"), str) and ev_item["id"]:
                     chronology_event_ids.add(ev_item["id"])
         elif tech == "deception-check":
@@ -2456,7 +2469,7 @@ def _validate_sat_artifacts(
                 deception_artifact_ids.add(art_id)
         elif tech == "kac":
             seen_k: set[str] = set()
-            for a in (art.get("assumptions") if isinstance(art.get("assumptions"), list) else []):
+            for a in (_as_list(art.get("assumptions"))):
                 if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"]:
                     aid_k = a["id"]
                     if aid_k in seen_k:
@@ -2472,7 +2485,7 @@ def _validate_sat_artifacts(
 
     has_challenges_link = any(
         isinstance(lk, dict) and lk.get("relationship") == "challenges"
-        for lk in (data.get("links") if isinstance(data.get("links"), list) else [])
+        for lk in (_as_list(data.get("links")))
     )
     computed_pivotal: set[str] = set()
 
@@ -2481,12 +2494,12 @@ def _validate_sat_artifacts(
             continue
         tech = art.get("technique")
         if tech == "quality-of-info":
-            for sa_idx, sa in enumerate(art.get("source_assessments") if isinstance(art.get("source_assessments"), list) else []):
+            for sa_idx, sa in enumerate(_as_list(art.get("source_assessments"))):
                 if isinstance(sa, dict) and sa.get("evidence_ref") not in ev_ids:
                     errors.append(
                         f"{path}: sat_artifacts[{idx}] (quality-of-info) source_assessments[{sa_idx}] references unknown evidence_ref '{sa.get('evidence_ref')}'."
                     )
-            for cf_idx, cf in enumerate(art.get("circularity_flags") if isinstance(art.get("circularity_flags"), list) else []):
+            for cf_idx, cf in enumerate(_as_list(art.get("circularity_flags"))):
                 if isinstance(cf, dict) and cf.get("evidence_ref") not in ev_ids:
                     errors.append(
                         f"{path}: sat_artifacts[{idx}] (quality-of-info) circularity_flags[{cf_idx}] references unknown evidence_ref '{cf.get('evidence_ref')}'."
@@ -2512,7 +2525,7 @@ def _validate_sat_artifacts(
             valid_targets = ach_hyp_ids | scenario_ids | kac_ids | chronology_artifact_ids | deception_artifact_ids
             if has_cluster_diamond:
                 valid_targets |= VALID_CLUSTER_RELATIONSHIPS | cluster_diamond_ids
-            for sp_idx, sp in enumerate(art.get("signposts") if isinstance(art.get("signposts"), list) else []):
+            for sp_idx, sp in enumerate(_as_list(art.get("signposts"))):
                 if not isinstance(sp, dict):
                     continue
                 tgt_hyp = sp.get("target_hypothesis_id")
@@ -2528,20 +2541,20 @@ def _validate_sat_artifacts(
                             f"{path}: sat_artifacts[{idx}] (indicators-signposts) signpost[{sp_idx}] observable contains polarity leak '{m_pol.group(0)}' — phrase observables neutrally for --blind review."
                         )
         elif tech == "cluster-diamond":
-            verts = art.get("vertices") if isinstance(art.get("vertices"), dict) else {}
+            verts = _as_dict(art.get("vertices"))
             for vname, vobj in verts.items():
                 if not isinstance(vobj, dict):
                     continue
-                for eref in (vobj.get("evidence_refs") if isinstance(vobj.get("evidence_refs"), list) else []):
+                for eref in (_as_list(vobj.get("evidence_refs"))):
                     if eref not in ev_ids:
                         errors.append(
                             f"{path}: sat_artifacts[{idx}] (cluster-diamond) vertex '{vname}' references unknown evidence_ref '{eref}'."
                         )
         elif tech == "scenario-foresight":
-            for s_idx, sc in enumerate(art.get("scenarios") if isinstance(art.get("scenarios"), list) else []):
+            for s_idx, sc in enumerate(_as_list(art.get("scenarios"))):
                 if not isinstance(sc, dict):
                     continue
-                for eref in (sc.get("evidence_refs") if isinstance(sc.get("evidence_refs"), list) else []):
+                for eref in (_as_list(sc.get("evidence_refs"))):
                     if eref not in ev_ids:
                         errors.append(
                             f"{path}: sat_artifacts[{idx}] (scenario-foresight) scenario[{s_idx}] references unknown evidence_ref '{eref}'."
@@ -2549,7 +2562,7 @@ def _validate_sat_artifacts(
         elif tech == "chronology":
             seen_event_ids: set[str] = set()
             prev_ev_lo: datetime | None = None
-            for ev_idx, ev_item in enumerate(art.get("events") if isinstance(art.get("events"), list) else []):
+            for ev_idx, ev_item in enumerate(_as_list(art.get("events"))):
                 if not isinstance(ev_item, dict):
                     continue
                 ev_id = ev_item.get("id", f"#{ev_idx}")
@@ -2557,7 +2570,7 @@ def _validate_sat_artifacts(
                     errors.append(f"{path}: sat_artifacts[{idx}] (chronology) duplicate event id '{ev_id}'.")
                 else:
                     seen_event_ids.add(ev_id)
-                for eref in (ev_item.get("evidence_refs") if isinstance(ev_item.get("evidence_refs"), list) else []):
+                for eref in (_as_list(ev_item.get("evidence_refs"))):
                     if eref not in ev_ids:
                         errors.append(
                             f"{path}: sat_artifacts[{idx}] (chronology) event '{ev_id}' references unknown evidence_ref '{eref}'."
@@ -2600,7 +2613,7 @@ def _validate_sat_artifacts(
                         )
                     prev_ev_lo = ev_iv[0] if prev_ev_lo is None else max(prev_ev_lo, ev_iv[0])
         elif tech == "deception-check":
-            mom = art.get("mom") if isinstance(art.get("mom"), dict) else {}
+            mom = _as_dict(art.get("mom"))
             dim_entries: list[tuple[str, dict[str, Any]]] = []
             for m_key in ("motive", "opportunity", "means"):
                 d_obj = mom.get(m_key)
@@ -2611,14 +2624,14 @@ def _validate_sat_artifacts(
                 if isinstance(d_obj, dict):
                     dim_entries.append((d_key, d_obj))
             for d_name, d_obj in dim_entries:
-                for eref in (d_obj.get("evidence_refs") if isinstance(d_obj.get("evidence_refs"), list) else []):
+                for eref in (_as_list(d_obj.get("evidence_refs"))):
                     if eref not in ev_ids:
                         errors.append(
                             f"{path}: sat_artifacts[{idx}] (deception-check) dimension '{d_name}' references unknown evidence_ref '{eref}'."
                         )
             overall = art.get("overall_deception_likelihood")
             dim_ratings = [d_obj.get("rating") for _, d_obj in dim_entries]
-            judgment = data.get("judgment") if isinstance(data.get("judgment"), dict) else {}
+            judgment = _as_dict(data.get("judgment"))
             if overall == "high":
                 if data.get("status") != "collection-gap":
                     for label in ("effective_judgment", "ai_judgment"):
@@ -2718,7 +2731,7 @@ def _validate_governance_tlp(
                 errors.append(
                     f"{path}: dissemination_clearance='{clearance}' record contains non-external evidence URI '{sref}'."
                 )
-        for lk in (data.get("links") if isinstance(data.get("links"), list) else []):
+        for lk in (_as_list(data.get("links"))):
             if not isinstance(lk, dict):
                 continue
             tid = str(lk.get("target_id") or "")
@@ -2728,7 +2741,7 @@ def _validate_governance_tlp(
                 )
         for art in (raw_arts if isinstance(raw_arts, list) else []):
             if isinstance(art, dict) and art.get("technique") == "indicators-signposts":
-                for sp in (art.get("signposts") if isinstance(art.get("signposts"), list) else []):
+                for sp in (_as_list(art.get("signposts"))):
                     if not isinstance(sp, dict):
                         continue
                     qref = str(sp.get("query_or_monitor_ref") or "")
@@ -2736,7 +2749,7 @@ def _validate_governance_tlp(
                         errors.append(
                             f"{path}: dissemination_clearance='{clearance}' record contains non-external signpost URI '{qref}'."
                         )
-        for gap in (data.get("collection_gaps") if isinstance(data.get("collection_gaps"), list) else []):
+        for gap in (_as_list(data.get("collection_gaps"))):
             if not isinstance(gap, dict):
                 continue
             pref = str(gap.get("recommended_pivot") or "")
@@ -2744,8 +2757,8 @@ def _validate_governance_tlp(
                 errors.append(
                     f"{path}: dissemination_clearance='{clearance}' record contains non-external collection_gap pivot URI '{pref}'."
                 )
-        prov = data.get("provenance") if isinstance(data.get("provenance"), dict) else {}
-        for iref in (prov.get("input_refs") if isinstance(prov.get("input_refs"), list) else []):
+        prov = _as_dict(data.get("provenance"))
+        for iref in (_as_list(prov.get("input_refs"))):
             iref_s = str(iref or "")
             if iref_s.lower().startswith(NON_EXTERNAL_URI_PREFIXES):
                 errors.append(
@@ -2780,7 +2793,7 @@ def _validate_reviews(
     kac_ids: set[str] = sat_info["kac_ids"]
     high_fragility_kac_ids: set[str] = sat_info["high_fragility_kac_ids"]
     all_ach_pivotal: set[str] = set(sat_info["computed_pivotal"])
-    for art in (data.get("sat_artifacts") if isinstance(data.get("sat_artifacts"), list) else []):
+    for art in (_as_list(data.get("sat_artifacts"))):
         if isinstance(art, dict) and art.get("technique") == "ach":
             for pref in ((art.get("sensitivity") or {}).get("pivotal_evidence_refs") or []):
                 if isinstance(pref, str):
@@ -2788,7 +2801,7 @@ def _validate_reviews(
 
     linked_assumption_ids = {
         lk["target_id"]
-        for lk in (data.get("links") if isinstance(data.get("links"), list) else [])
+        for lk in (_as_list(data.get("links")))
         if isinstance(lk, dict) and lk.get("target_type") == "assumption" and isinstance(lk.get("target_id"), str) and lk["target_id"]
     }
     valid_reviewed_assumption_ids = kac_ids | linked_assumption_ids
@@ -2860,12 +2873,12 @@ def _validate_reviews(
                 errors.append(
                     f"{path}: Review '{rev_id}' ({dec}) requires verification.alternative_considered (10-300 chars) for {ver_profile} verification profile."
                 )
-        for eid in (ver.get("verified_evidence_refs") if isinstance(ver.get("verified_evidence_refs"), list) else []):
+        for eid in (_as_list(ver.get("verified_evidence_refs"))):
             if eid not in ev_ids:
                 errors.append(
                     f"{path}: Review '{rev_id}' verification.verified_evidence_refs cites unknown evidence ID '{eid}'."
                 )
-        rev_aids = ver.get("reviewed_assumption_ids") if isinstance(ver.get("reviewed_assumption_ids"), list) else []
+        rev_aids = _as_list(ver.get("reviewed_assumption_ids"))
         for aid_ref in rev_aids:
             if aid_ref not in valid_reviewed_assumption_ids:
                 errors.append(
@@ -2883,7 +2896,7 @@ def _validate_reviews(
                         f"{path}: Review '{rev_id}' (endorse, {ver_profile} profile) omits high-fragility assumption(s) in verification.reviewed_assumption_ids: {missing_high}."
                     )
         if dec == "endorse":
-            ver_evs = set(ver.get("verified_evidence_refs") if isinstance(ver.get("verified_evidence_refs"), list) else [])
+            ver_evs = set(_as_list(ver.get("verified_evidence_refs")))
             if all_ach_pivotal and not (ver_evs & all_ach_pivotal):
                 warnings.append(
                     f"{path}: Review '{rev_id}' (endorse) verified_evidence_refs includes none of the ACH pivotal_evidence_refs {sorted(all_ach_pivotal)}."
@@ -2966,9 +2979,9 @@ def validate_record(
             )
         errors.extend(_stdlib_schema_check(data, path))
 
-    judgment = data.get("judgment") if isinstance(data.get("judgment"), dict) else {}
-    cal = judgment.get("calibration") if isinstance(judgment.get("calibration"), dict) else {}
-    tg_raw = data.get("team_governance") if isinstance(data.get("team_governance"), dict) else {}
+    judgment = _as_dict(data.get("judgment"))
+    cal = _as_dict(judgment.get("calibration"))
+    tg_raw = _as_dict(data.get("team_governance"))
     for dt_label, dt_val in (
         ("created_at", data.get("created_at")),
         ("updated_at", data.get("updated_at")),
@@ -2980,7 +2993,7 @@ def validate_record(
 
     evidence, ev_ids, ev_by_id = _validate_evidence(data, path, errors, warnings)
 
-    claim = data.get("claim") if isinstance(data.get("claim"), dict) else {}
+    claim = _as_dict(data.get("claim"))
     stmt_text = claim.get("statement") if isinstance(claim.get("statement"), str) else None
     narr_text = claim.get("narrative") if isinstance(claim.get("narrative"), str) else None
     statement_cites = extract_citations(stmt_text, ev_ids)
@@ -3047,7 +3060,7 @@ def validate_record(
         )
 
     local_circular_ids = _find_local_circular_ids(data, ev_ids)
-    raw_arts = data.get("sat_artifacts") if isinstance(data.get("sat_artifacts"), list) else []
+    raw_arts = _as_list(data.get("sat_artifacts"))
 
     unique_source_count = compute_unique_source_count(data)
     has_qoi_corroboration_gaps = any(
@@ -3074,7 +3087,7 @@ def validate_record(
     qoi_circular_pairs: set[tuple[str, str]] = set()
     for art in raw_arts:
         if isinstance(art, dict) and art.get("technique") == "quality-of-info":
-            for cf in (art.get("circularity_flags") if isinstance(art.get("circularity_flags"), list) else []):
+            for cf in (_as_list(art.get("circularity_flags"))):
                 if isinstance(cf, dict) and isinstance(cf.get("evidence_ref"), str) and isinstance(cf.get("derived_from_ref"), str):
                     eref = cf["evidence_ref"]
                     dref = cf["derived_from_ref"].strip()
@@ -3084,9 +3097,9 @@ def validate_record(
         eid = ev.get("id")
         if not isinstance(eid, str) or not eid:
             continue
-        sg = ev.get("source_grading") if isinstance(ev.get("source_grading"), dict) else {}
-        derived_set = {r.strip() for r in (sg.get("derived_from") if isinstance(sg.get("derived_from"), list) else []) if isinstance(r, str)}
-        for ind_ref in (sg.get("independent_of") if isinstance(sg.get("independent_of"), list) else []):
+        sg = _as_dict(ev.get("source_grading"))
+        derived_set = {r.strip() for r in (_as_list(sg.get("derived_from"))) if isinstance(r, str)}
+        for ind_ref in (_as_list(sg.get("independent_of"))):
             if not isinstance(ind_ref, str) or not ind_ref.strip():
                 continue
             if ind_ref == eid:
@@ -3097,7 +3110,7 @@ def validate_record(
                 continue
             other = ev_by_id.get(ind_ref)
             other_sg = other.get("source_grading") if isinstance(other, dict) and isinstance(other.get("source_grading"), dict) else {}
-            other_derived = {r.strip() for r in (other_sg.get("derived_from") if isinstance(other_sg.get("derived_from"), list) else []) if isinstance(r, str)}
+            other_derived = {r.strip() for r in (_as_list(other_sg.get("derived_from"))) if isinstance(r, str)}
             if ind_ref in derived_set or eid in other_derived or (eid, ind_ref) in qoi_circular_pairs:
                 errors.append(
                     f"{path}: Evidence '{eid}' source_grading.independent_of contradicts circularity/derived_from with '{ind_ref}'."
@@ -3126,7 +3139,7 @@ def validate_record(
     if sat_info["has_cluster_diamond"]:
         valid_resolves |= VALID_CLUSTER_RELATIONSHIPS | sat_info["cluster_diamond_ids"]
     seen_gap_ids: set[str] = set()
-    for g_idx, gap in enumerate(data.get("collection_gaps") if isinstance(data.get("collection_gaps"), list) else []):
+    for g_idx, gap in enumerate(_as_list(data.get("collection_gaps"))):
         if not isinstance(gap, dict):
             continue
         gid = gap.get("id")
@@ -3134,13 +3147,13 @@ def validate_record(
             if gid in seen_gap_ids:
                 errors.append(f"{path}: Duplicate collection_gaps id '{gid}'.")
             seen_gap_ids.add(gid)
-        for ref in (gap.get("resolves") if isinstance(gap.get("resolves"), list) else []):
+        for ref in (_as_list(gap.get("resolves"))):
             if ref not in valid_resolves:
                 errors.append(
                     f"{path}: collection_gaps[{g_idx}] ('{gap.get('id', '?')}') resolves unknown ID '{ref}'."
                 )
 
-    for lk_idx, lk in enumerate(data.get("links") if isinstance(data.get("links"), list) else []):
+    for lk_idx, lk in enumerate(_as_list(data.get("links"))):
         if not isinstance(lk, dict):
             continue
         ttype = lk.get("target_type")
@@ -3171,13 +3184,13 @@ def validate_record(
             eid = ev.get("id")
             if not isinstance(eid, str) or not eid:
                 continue
-            sg = ev.get("source_grading") if isinstance(ev.get("source_grading"), dict) else {}
-            for dref in (sg.get("derived_from") if isinstance(sg.get("derived_from"), list) else []):
+            sg = _as_dict(ev.get("source_grading"))
+            for dref in (_as_list(sg.get("derived_from"))):
                 if isinstance(dref, str) and dref.strip() and (dref.strip() in ev_ids or _is_internal_assessment_ref(dref.strip())):
                     sg_pairs.add((eid, dref.strip()))
         qoi_pairs: set[tuple[str, str]] = set()
         for qa in qoi_arts:
-            for cf in (qa.get("circularity_flags") if isinstance(qa.get("circularity_flags"), list) else []):
+            for cf in (_as_list(qa.get("circularity_flags"))):
                 if (
                     isinstance(cf, dict)
                     and isinstance(cf.get("evidence_ref"), str)
@@ -3313,18 +3326,18 @@ def build_l0_entry(
     data: dict[str, Any], path: Path | None = None, base_dir: Path | None = None
 ) -> dict[str, Any]:
     aid = str(data.get("assessment_id") or "")
-    judgment = data.get("judgment") if isinstance(data.get("judgment"), dict) else {}
-    eff = judgment.get("effective_judgment") if isinstance(judgment.get("effective_judgment"), dict) else {}
-    claim = data.get("claim") if isinstance(data.get("claim"), dict) else {}
+    judgment = _as_dict(data.get("judgment"))
+    eff = _as_dict(judgment.get("effective_judgment"))
+    claim = _as_dict(data.get("claim"))
     fragile: list[dict[str, str]] = []
     sats: list[str] = []
-    for art in (data.get("sat_artifacts") if isinstance(data.get("sat_artifacts"), list) else []):
+    for art in (_as_list(data.get("sat_artifacts"))):
         if not isinstance(art, dict):
             continue
         if art.get("technique"):
             sats.append(str(art["technique"]))
         if art.get("technique") == "kac":
-            for a in (art.get("assumptions") if isinstance(art.get("assumptions"), list) else []):
+            for a in (_as_list(art.get("assumptions"))):
                 if isinstance(a, dict) and a.get("fragility") == "high":
                     fragile.append(
                         {
@@ -3334,7 +3347,7 @@ def build_l0_entry(
                     )
     links = [
         {"rel": lk.get("relationship"), "type": lk.get("target_type"), "id": lk.get("target_id")}
-        for lk in (data.get("links") if isinstance(data.get("links"), list) else [])
+        for lk in (_as_list(data.get("links")))
         if isinstance(lk, dict)
     ]
     raw_ev = data.get("evidence")
@@ -3355,7 +3368,7 @@ def build_l0_entry(
         "fragile_assumptions": fragile,
         "links": links,
     }
-    dec_ctx = data.get("decision_context") if isinstance(data.get("decision_context"), dict) else {}
+    dec_ctx = _as_dict(data.get("decision_context"))
     if dec_ctx.get("decision_differential"):
         entry["decision_differential"] = dec_ctx["decision_differential"]
     if claim.get("title"):
@@ -3364,12 +3377,12 @@ def build_l0_entry(
         entry["consumers"] = list(dec_ctx["consumers"])
     if data.get("updated_at"):
         entry["updated_at"] = data["updated_at"]
-    tg = data.get("team_governance") if isinstance(data.get("team_governance"), dict) else {}
+    tg = _as_dict(data.get("team_governance"))
     for tg_key in ("dissemination_clearance", "owner", "review_by", "review_sla", "escalation_trigger"):
         val = tg.get(tg_key)
         if isinstance(val, str) and val:
             entry[tg_key] = val
-    cal = judgment.get("calibration") if isinstance(judgment.get("calibration"), dict) else {}
+    cal = _as_dict(judgment.get("calibration"))
     if cal.get("outcome"):
         entry["outcome"] = cal["outcome"]
     if path is not None:
@@ -3952,7 +3965,7 @@ def review_record(
             has_prior_amend = True
 
     prospective_reviewers = post_flag_reviewers | {reviewer}
-    quorum_met = (not has_quorum_gate) or len(prospective_reviewers) >= req_reviewers
+    quorum_met = (not has_quorum_gate) or (isinstance(req_reviewers, int) and len(prospective_reviewers) >= req_reviewers)
 
     if has_quorum_gate and not quorum_met:
         new_status = "in-review"
@@ -4863,7 +4876,7 @@ def export_stix_bundle(assessment_path: Path) -> dict[str, Any]:
     judgment = data.get("judgment") or {}
     eff = judgment.get("effective_judgment") or {}
     prov = data.get("provenance") or {}
-    tg = data.get("team_governance") if isinstance(data.get("team_governance"), dict) else {}
+    tg = _as_dict(data.get("team_governance"))
     now_iso = utc_now_iso()
     created = _to_stix_utc_iso(data.get("created_at"), now_iso)
     modified = _to_stix_utc_iso(data.get("updated_at") or created, created)
@@ -5937,12 +5950,12 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
         status = rec.get("status")
         if status == "superseded":
             continue
-        judgment = rec.get("judgment") if isinstance(rec.get("judgment"), dict) else {}
-        ai_j = judgment.get("ai_judgment") if isinstance(judgment.get("ai_judgment"), dict) else None
-        eff_j = judgment.get("effective_judgment") if isinstance(judgment.get("effective_judgment"), dict) else {}
+        judgment = _as_dict(rec.get("judgment"))
+        ai_j = _as_opt_dict(judgment.get("ai_judgment"))
+        eff_j = _as_dict(judgment.get("effective_judgment"))
 
         # Outcome resolution tracking (Brier only on binary confirmed/falsified with non-null PHIA)
-        cal = judgment.get("calibration") if isinstance(judgment.get("calibration"), dict) else {}
+        cal = _as_dict(judgment.get("calibration"))
         outcome = cal.get("outcome")
         if outcome in resolution_breakdown:
             resolution_breakdown[outcome] += 1
@@ -5999,7 +6012,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
             decision_bucket = (
                 status
                 if status in {"endorsed", "amended", "rejected", "retracted"}
-                else REVIEW_DECISION_STATUS[latest_human["decision"]]
+                else (REVIEW_DECISION_STATUS[latest_human["decision"]] if latest_human is not None else status)
             )
             reviewed_count += 1
             decisions[decision_bucket] += 1

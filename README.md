@@ -20,30 +20,30 @@ Without structure, though, AI-generated reports are hard to trust and slow to re
 
 ```mermaid
 flowchart TD
-    subgraph S1["1. Evidence Sources"]
-        E["External reports, TIPs, SIEM queries, or local files<br/>(plus optional hashed source snapshots)"]
+    subgraph S1 ["1. Evidence Sources"]
+        E["External reports, TIPs, SIEM queries, or local files<br>(plus optional hashed source snapshots)"]
     end
 
-    subgraph S2["2. Structured Assessment (single JSON record)"]
-        CTX["Decision Context & Neutral Evidence<br/>Who needs the answer, what changes, and facts without spin"]
-        SAT["Question-Matched Analysis<br/>Only the SATs that fit the question + links to related records"]
-        DRAFT["Draft Claim & AI Judgment<br/>Source-cited conclusion (kept separate from final call)"]
-        GAP["Collection-Gap Stop<br/>Explicit pause when decisive evidence is missing"]
+    subgraph S2 ["2. Structured Assessment — Single JSON Record"]
+        CTX["Decision Context & Neutral Evidence<br>Who needs the answer, what changes, and facts without spin"]
+        SAT["Question-Matched Analysis<br>Only the SATs that fit the question + links to related records"]
+        DRAFT["Draft Claim & AI Judgment<br>Source-cited conclusion (kept separate from final call)"]
+        GAP["Collection-Gap Stop<br>Explicit pause when decisive evidence is missing"]
 
         CTX --> SAT
         SAT --> DRAFT
-        SAT -. "missing decisive evidence" .-> GAP
+        SAT -.->|"missing decisive evidence"| GAP
     end
 
-    subgraph S3["3. Human Review & Audit Log"]
-        REV["Blind Human Review & Sign-Off<br/>Append-only decisions (endorse, amend, reject, defer)<br/>recording which evidence and assumptions were checked"]
-        OUT["Audit & Calibration Trail<br/>AI-vs-human diff, accuracy tracking, and impact analysis"]
+    subgraph S3 ["3. Human Review & Audit Log"]
+        REV["Blind Human Review & Sign-Off<br>Append-only decisions (endorse, amend, reject, defer)<br>recording which evidence and assumptions were checked"]
+        OUT["Audit & Calibration Trail<br>AI-vs-human diff, accuracy tracking, and impact analysis"]
         REV --> OUT
     end
 
     E -->|"neutral facts + snapshots"| CTX
     DRAFT -->|"blind review brief"| REV
-    GAP -. "collection tasking" .-> REV
+    GAP -.->|"collection tasking"| REV
 ```
 
 - **Evidence Sources** hold links to original reporting, threat intelligence platforms, SIEM queries, or local files. Technical sources can also save a hashed local snapshot so reviewers and agents can inspect the exact source text later without copying raw dumps into the assessment itself.

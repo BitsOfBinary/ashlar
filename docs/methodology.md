@@ -23,26 +23,26 @@ Every assessment JSON has a `status` field tracking where it sits in its lifecyc
 
 ```mermaid
 flowchart TD
-    subgraph S1["1. Starting States (New Record)"]
-        CG["collection-gap<br/>Evidence cannot decide yet"]
-        AIC["ai-candidate<br/>AI draft ready for review"]
-        HA["human-authored<br/>Written directly by an analyst"]
+    subgraph S1 ["1. Starting States — New Record"]
+        CG["collection-gap<br>Evidence cannot decide yet"]
+        AIC["ai-candidate<br>AI draft ready for review"]
+        HA["human-authored<br>Written directly by an analyst"]
     end
 
-    subgraph S2["2. Review & Parking"]
-        IR["in-review<br/>Claimed via start-review<br/>(or awaiting multi-reviewer sign-off)"]
-        DEF["deferred<br/>Parked for later"]
-        NR["needs-review<br/>Flagged after upstream change"]
+    subgraph S2 ["2. Review & Parking"]
+        IR["in-review<br>Claimed via start-review<br>(or awaiting multi-reviewer sign-off)"]
+        DEF["deferred<br>Parked for later"]
+        NR["needs-review<br>Flagged after upstream change"]
     end
 
-    subgraph S3["3. Approved / Active"]
-        APP["endorsed / amended<br/>Human-verified active call"]
+    subgraph S3 ["3. Approved / Active"]
+        APP["endorsed / amended<br>Human-verified active call"]
     end
 
-    subgraph S4["4. Closed / Archived"]
-        REJ["rejected<br/>Failed review"]
-        SUP["superseded<br/>Replaced by v+1"]
-        RET["retracted<br/>Major error confirmed"]
+    subgraph S4 ["4. Closed / Archived"]
+        REJ["rejected<br>Failed review"]
+        SUP["superseded<br>Replaced by v+1"]
+        RET["retracted<br>Major error confirmed"]
     end
 
     CG -->|"gaps filled"| AIC
@@ -61,7 +61,7 @@ flowchart TD
 
     APP -->|"blast-radius --flag-needs-review"| NR
     HA -->|"blast-radius --flag-needs-review"| NR
-    IR -. "upstream change" .-> NR
+    IR -.->|"upstream change"| NR
 
     APP -->|"supersede"| SUP
     HA -->|"supersede"| SUP

@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: "pip"
+          cache: ${{ matrix.deps == 'full' && 'pip' || '' }}
       - name: Assert stdlib-only environment
         if: matrix.deps == 'stdlib'
         run: python -c "import importlib.util, sys; sys.exit(1 if importlib.util.find_spec('jsonschema') else 0)"

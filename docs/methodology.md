@@ -12,7 +12,7 @@ This document defines *how* human analysts review, govern, and calibrate Ashlar 
 2. **Keep evidence neutral and stop when key evidence is missing.** Phase 1 collects neutral facts (`observation_kind`, platform URIs, optional local snapshots) without tagging items as "supporting" or "contradicting" a conclusion upfront. If Phase 2 finds that the available evidence cannot separate the competing explanations, stop at `status: "collection-gap"` and list what is missing (along with suggested follow-up queries when tools are configured) instead of forcing a guess.
 3. **AI drafts the analysis; humans review and sign off.** AI fills in `judgment.ai_judgment` while keeping raw model scores separate in `judgment.ai_signal`. Only human `reviews[]` entries with documented verification can move an assessment to `endorsed` or `amended`.
 4. **Preserve AI-vs-human differences and version history.** Never overwrite `ai_judgment` or `ai_reasoning`. Routine reviews are logged in `reviews[]`; major updates driven by new intelligence create a new `version` linked through `supersedes`.
-5. **Blind review instead of rubber-stamping.** Use `--blind` rendering to hide AI judgments and leading-hypothesis labels until the reviewer examines the evidence and records *which* `evidence_refs`, `assumption_ids`, and `alternative_considered` they checked.
+5. **Transparent learning first; targeted blind review when stakes demand it.** Present clear, source-cited reasoning and recommended actions by default so analysts can learn from the AI's work and weigh in quickly. For high-stakes, contested, or sampled reviews, opt into `--blind` (or guided blind review in `serve`) to hide AI judgments and leading-hypothesis labels until the reviewer examines the evidence and forms an independent call first.
 6. **Track both review patterns and forecast accuracy.** Pair immediate **review and override tracking** (`process_audit`) with long-term **forecast accuracy scoring** (`outcome_brier`), keeping `prevented-by-action` and `indeterminate` outcomes out of the accuracy score so they do not skew results.
 
 ---
@@ -101,6 +101,8 @@ Use these `python scripts/cti_assess.py` subcommands to move an assessment betwe
 | `blast-radius --target <ref> --dir <dir> --flag-needs-review` | Marks active dependent records as `needs-review` | `endorsed`, `amended`, `human-authored`, `in-review` |
 | `supersede <file> --out <new.json> --reviewer <id> --rationale "..."` | Marks the old record `superseded` and creates a linked `v+1` draft | Any non-terminal status (`superseded` and `retracted` are blocked) |
 | `resolve <file> --outcome confirmed\|falsified\|prevented-by-action\|indeterminate --note "..."` | Records the real-world outcome in `judgment.calibration` for accuracy tracking | Reviewed/active records by default (blocks `ai-candidate`, `in-review`, `rejected`, `retracted`, `collection-gap` unless `--force` is passed) |
+| `serve --dir <dir> [--open]` | Starts the localhost HTML workbench & guided blind-review UI (auto read-only on `examples/` and `tests/fixtures/`) | Directory of assessment JSON files |
+| `export-html <path> --output <out.html>` | Exports a portable, offline single-file HTML snapshot with copyable CLI commands (`--include-snapshots` optional) | Assessment file or directory |
 
 Every mutating `claim-review`, `review`, `supersede`, and `flag-needs-review` entry attaches a chained `audit_hash` (`sha256:...`) so changes remain tamper-evident.
 
@@ -115,11 +117,11 @@ Ashlar does not hardcode specific team names (`DE`, `IR`, `SOC`, etc.) inside th
 
 ---
 
-## 4. Anti-Anchoring Human Audit Workflow
+## 4. Transparent Review & Optional Anti-Anchoring Blind Mode
 
-### Strict Blind View First (Canonical Visibility Matrix)
+### Targeted Blind View (Canonical Visibility Matrix)
 
-Run `python scripts/cti_assess.py render <file> --blind` (`--strict-blind` alias; `--light-blind` opts into rapid triage; `--consumer` renders a short stakeholder brief with the bottom line up front). Use `review <file> --interactive` for a guided two-step blind → reveal → sign-off session.
+By default, present `python scripts/cti_assess.py render <file>` (or `--consumer` for a short stakeholder brief with the bottom line up front) so analysts can inspect the verdict, recommended action, and reasoning immediately and weigh in where needed. When stakes are high (e.g., key incident attribution, close-call ACH ties, or QA sampling via `blind_audit_sample`), use `render <file> --blind` (`--strict-blind` alias; `--light-blind` opts into rapid triage), `review <file> --interactive`, or the opt-in **Start Blind Review** button inside `serve --dir <dir> --open`.
 
 | Element / SAT | `--blind` (Strict Default) | `--light-blind` | Full `render` / `--consumer` |
 | :--- | :---: | :---: | :---: |
@@ -146,14 +148,14 @@ Run `python scripts/cti_assess.py render <file> --blind` (`--strict-blind` alias
 Replaces boolean checkboxes with verifiable, **tier-proportional** fields:
 - `verified_evidence_refs`: exact `evidence[].id` list spot-checked by the reviewer (`minItems: 1`, validated against `evidence[]`; CLI shortcut `all` expands to every evidence ID)
 - `reviewed_assumption_ids`: exact KAC/upstream assumption IDs reviewed (CLI shortcuts `high` and `all` expand to local `high`-fragility KAC IDs or all local + linked assumptions)
-- `alternative_considered`: concise note (`10-300` chars) on the main competing explanation weighed (optional in `lightweight`, required in `standard` and `strict`)
+- `alternative_considered`: concise note (`10-300` chars) on the main competing explanation weighed (optional in `lightweight` and `standard`, required in `strict`)
 - `unanchored_review`: boolean recording whether the reviewer reached their decision via `--blind` before revealing `ai_judgment`
 - `blind_mode`: optional `"strict" | "light" | "none"` recording which blind mode was used before sign-off
 
 | Verification Profile | Applies When | `verified_evidence_refs` | `alternative_considered` | Missing `high`-fragility KAC on `endorse` | `--interactive` default `--blind-mode` |
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **`lightweight`** | Tier 1 (or unset tier with `decision_differential: low\|none`) and not escalated to `strict` | Required (`>= 1`) | Optional (`10-300` chars if set) | Warning | `light` |
-| **`standard`** | Tier 2 internal (non-`high` differential) or unset tier with `moderate`/unset differential | Required (`>= 1`) | Required (`10-300` chars) | Warning | `strict` |
+| **`standard`** | Tier 2 internal (non-`high` differential) or unset tier with `moderate`/unset differential | Required (`>= 1`) | Optional (`10-300` chars if set) | Warning | `strict` |
 | **`strict`** | Tier 3, `decision_differential: high`, `required_reviewers > 1`, or `external-tlp-*` clearance | Required (`>= 1`) | Required (`10-300` chars) | Hard error | `strict` |
 
 In `review --interactive`, available evidence IDs are shown above the prompt, KAC/linked assumptions are listed with `[HIGH]` tags before the assumption prompt, and `--blind-mode` defaults automatically to `light` for `lightweight` records (`strict` otherwise).

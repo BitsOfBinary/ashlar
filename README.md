@@ -23,7 +23,7 @@ Pasting two vendor blogs into a chat window produces readable prose fast, but it
 
 ## What It Actually Looks Like
 
-Before you ever see the AI's conclusion, probability, or narrative, Ashlar renders a **strict blind review brief** so you can read the neutral evidence and make an unanchored call first. Here is a real excerpt from `python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind`:
+By default, Ashlar presents the **transparent assessment** (verdict, recommended action, and grounded reasoning) so analysts can quickly read and learn from the AI's work—and weigh in where needed. When stakes are high or a call is contested, switch on the **optional strict blind review** (`render --blind` or **Try Blind Review** in `serve`) to hide the AI's conclusion until you form an independent judgment first. Here is a real excerpt from `python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind`:
 
 ```markdown
 # ASM-2026-002 (v1) — [UNANCHORED BLIND REVIEW VIEW — STRICT]
@@ -168,7 +168,7 @@ Ask a plain-language threat intelligence question (naming `cti-assess` explicitl
 1. **Quick scoping:** If critical context is missing (e.g., ambiguous artefacts, timeframe, or decision stakes), the agent asks 1-2 brief clarifying questions. Otherwise, it states reasonable inferred defaults and gets started.
 2. **Adaptive analysis (or clean halt):** The agent extracts hypothesis-neutral facts, runs only the SATs that fit your question, and computes any ACH scores deterministically via `recalc-ach`. If evidence is missing or non-diagnostic, it halts with `status: "collection-gap"` and lists what is needed instead of guessing.
 3. **Saved to `assessments/` by default:** Draft JSON records are saved in `assessments/` along with raw staged inputs/dossiers (`inputs/`, automatically skipped by `validate` and `index`), local snapshots (`snapshots/`), workpapers (`workpapers/`), and the local `index.jsonl`. That folder is just the default; tell your agent to use another directory or pass `--dir <path>` to the CLI. `assessments/` is created on demand and **gitignored by default** so internal or Traffic Light Protocol [TLP]-restricted CTI is not committed accidentally (remove `assessments/` from `.gitignore` if your team uses a private fork as a Git-tracked archive).
-4. **Read & review in Markdown:** View rendered briefs directly in chat—or redirect `render` output to `.md` files to browse alongside your notes in Obsidian or VS Code. The agent shows the **strict** unanchored `render --blind` brief first (see [docs/methodology.md §4](docs/methodology.md#4-anti-anchoring-human-audit-workflow)) before revealing `ai_judgment`, so you can record your decision via `review --interactive`.
+4. **Read, learn, and weigh in (Markdown or local HTML UI):** View rendered briefs directly in chat—or run `serve --dir assessments --open` for the interactive local workbench. Ashlar shows the transparent brief by default so you can learn from the AI's reasoning and weigh in lightly; for high-stakes or contested calls, trigger the optional **blind review** (`render --blind` or **Try Blind Review** in `serve`) before signing off (see [docs/methodology.md §4](docs/methodology.md#4-transparent-review--optional-anti-anchoring-blind-mode)).
 
 ### 2. Setup, Optional Dependencies, and CLI Quickstart
 
@@ -194,6 +194,8 @@ python scripts/cti_assess.py query --dir examples --fragile-only --active-only -
 python scripts/cti_assess.py project examples/unc6201-grimbolt-attribution.json --level l2 --neutral
 python scripts/cti_assess.py blast-radius --target "ASM-2026-002#A3" --dir examples   # #A3 targets assumption A3 on ASM-2026-002
 python scripts/cti_assess.py export-stix examples/unc6201-grimbolt-attribution.json
+python scripts/cti_assess.py serve --dir examples --open              # local read-only demo workbench (write-enabled on assessments/)
+python scripts/cti_assess.py export-html examples --output assessments/ashlar-demo.html
 python scripts/cti_assess.py eval examples
 python scripts/cti_assess.py calibration --dir tests/fixtures
 ```

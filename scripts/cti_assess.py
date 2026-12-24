@@ -4,7 +4,7 @@
 Stdlib-first Python 3.10+ utility. Uses `jsonschema` when installed,
 with pure-stdlib fallbacks for JSON assessments and core checks.
 
-Subcommands (15):
+Subcommands (17):
     validate      Validate assessments against schema, [E#] grounding, snapshots, and SAT maths.
     recalc-ach    Deterministically compute ACH scores, sensitivity, and log cell overrides.
     snapshot      Save a local L2 source snapshot with normalised SHA-256 content hash.
@@ -20,6 +20,8 @@ Subcommands (15):
     calibration   Compute dual-layer calibration (process_audit + paired outcome_brier).
     eval          Score assessments against deterministic tradecraft, blind-leak, and hygiene rubrics.
     export-stix   Export an assessment as a STIX 2.1 JSON bundle (extension-definition, TLP, report, opinions, relationships).
+    serve         Run localhost-only HTML workbench & blind-review server (auto read-only on reference suites).
+    export-html   Export assessment(s) as a portable, offline single-file HTML snapshot.
 """
 
 from __future__ import annotations
@@ -2868,7 +2870,7 @@ def _validate_reviews(
             continue
         if not isinstance(ver, dict):
             continue
-        if ver_profile in {"standard", "strict"}:
+        if ver_profile == "strict":
             alt_val = ver.get("alternative_considered")
             if not isinstance(alt_val, str) or not (10 <= len(alt_val.strip()) <= 300):
                 errors.append(
@@ -4097,7 +4099,7 @@ def review_record(
 
     if decision in {"endorse", "amend"}:
         ev_refs, a_ids = _expand_verification_shortcuts(data, ev_refs, a_ids)
-        if ver_profile in {"standard", "strict"} and not (10 <= len(alt_text) <= 300):
+        if ver_profile == "strict" and not (10 <= len(alt_text) <= 300):
             pre_errors.append(
                 f"{assessment_path}: decision '{decision}' requires --alternative-considered (10-300 chars) for {ver_profile} verification profile."
             )
@@ -4240,8 +4242,8 @@ def interactive_review(
     ]
     ev_hint = f" [{', '.join(avail_ev_ids)}]" if avail_ev_ids else ""
     verified_raw = input(f"Verified evidence IDs{ev_hint} (comma-separated or 'all'): ").strip()
-    if ver_profile == "lightweight":
-        alt_text = input("Alternative seriously considered (optional for Tier 1; >= 10 chars or blank to skip): ").strip()
+    if ver_profile in {"lightweight", "standard"}:
+        alt_text = input("Alternative seriously considered (optional for Tier 1/2; >= 10 chars or blank to skip): ").strip()
     else:
         alt_text = input("Alternative seriously considered (>= 10 chars): ").strip()
     _write_stdout_text("\n=== STAGE 2: FULL AI ASSESSMENT REVEALED ===\n")
@@ -5906,8 +5908,8 @@ def render_markdown(
             a_csv = ",".join(assump_refs)
             a_flag = f" --reviewed-assumptions {a_csv}" if a_csv else ""
         ver_profile = get_verification_profile(data)
-        if ver_profile == "lightweight":
-            alt_step = "3. **Alternative considered (`--alternative-considered`, optional for Tier 1; >=10 chars if set):** ________________________"
+        if ver_profile in {"lightweight", "standard"}:
+            alt_step = "3. **Alternative considered (`--alternative-considered`, optional for Tier 1/2; >=10 chars if set):** ________________________"
             alt_flag = ""
         else:
             alt_step = "3. **Alternative seriously considered (`--alternative-considered`, >=10 chars):** ________________________"
@@ -6820,6 +6822,41 @@ def _cmd_calibration(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    import ashlar_web
+
+    return ashlar_web.serve_workspace(
+        Path(args.dir),
+        host=args.host,
+        port=args.port,
+        read_only=args.read_only,
+        allow_writes=args.allow_writes,
+        open_browser=args.open,
+        schema_path=Path(args.schema),
+    )
+
+
+def _cmd_export_html(args: argparse.Namespace) -> int:
+    import ashlar_web
+
+    out_path = Path(args.output) if args.output else None
+    html, stats = ashlar_web.export_workspace_html(
+        Path(args.path),
+        output_path=out_path,
+        active_only=args.active_only,
+        include_snapshots=args.include_snapshots,
+        max_snapshot_bytes=args.max_snapshot_bytes,
+        schema_path=Path(args.schema),
+    )
+    if stats.get("tlp_warning"):
+        print(f"WARN: {stats['tlp_warning']}", file=sys.stderr)
+    if out_path is not None:
+        _write_stdout_text(f"Wrote {stats['count']} assessment(s) ({stats['bytes']} bytes) to {out_path}\n")
+    else:
+        _write_stdout_text(html)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="CLI helper for Ashlar — Human-Anchored AI-Assisted CTI Assessments (v0.1.0)",
@@ -6989,6 +7026,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_stix.add_argument("file", help="Assessment JSON file.")
     p_stix.add_argument("--output", help="Optional output bundle JSON path (defaults to stdout).")
     p_stix.set_defaults(func=_cmd_export_stix)
+
+    p_srv = sub.add_parser("serve", help="Run localhost HTML workbench & blind-review server.")
+    p_srv.add_argument("--dir", default="assessments", help="Directory containing assessment JSON files (default: assessments).")
+    p_srv.add_argument("--host", default="127.0.0.1", help="Bind host address (default: 127.0.0.1).")
+    p_srv.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765; 0 for ephemeral).")
+    p_srv.add_argument("--read-only", action="store_true", help="Disable all mutating write endpoints.")
+    p_srv.add_argument("--allow-writes", action="store_true", help="Allow writes on reference suites (examples/ or tests/fixtures/).")
+    p_srv.add_argument("--open", action="store_true", help="Open workbench URL in default browser on startup.")
+    p_srv.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_srv.set_defaults(func=_cmd_serve)
+
+    p_html = sub.add_parser("export-html", help="Export assessment(s) as a portable, offline single-file HTML snapshot.")
+    p_html.add_argument("path", help="Assessment JSON file or directory.")
+    p_html.add_argument("--output", "-o", help="Optional output .html path (defaults to stdout).")
+    p_html.add_argument("--active-only", action="store_true", help="Exclude superseded, retracted, and rejected records.")
+    p_html.add_argument("--include-snapshots", action="store_true", help="Embed hydrated L2 snapshots for offline inspection.")
+    p_html.add_argument("--max-snapshot-bytes", type=int, default=DEFAULT_MAX_SNAPSHOT_BYTES, help="Max UTF-8 bytes per embedded snapshot (default: 65536).")
+    p_html.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_html.set_defaults(func=_cmd_export_html)
 
     return parser
 

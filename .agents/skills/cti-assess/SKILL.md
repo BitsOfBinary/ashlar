@@ -20,11 +20,12 @@ Produces validated `v0.1.0` Assessment Objects matching `schema/assessment.schem
 
 - **Default output directory:** Write new assessments to `assessments/` (`assessments/<slug>.json`, `assessments/inputs/`, `assessments/snapshots/`, `assessments/workpapers/`, `assessments/index.jsonl`), creating subdirectories on demand, unless the user specifies a different path. Stage raw user-supplied inputs, pre-snapshot notes, and dossiers in `<working_dir>/inputs/` (automatically skipped by `validate` and `index`)—reserve `workpapers/` for referenced sidecars. Never save working assessments into `examples/` or `tests/fixtures/`.
 - **Handling terse prompts:** When an analyst asks a short question (e.g., `"Is APT41 still active?"`), ask 1–2 quick clarifying questions *only* if critical context is missing (ambiguous artefacts/timeframe or unclear decision stakes not already answered by `templates/requirements.md`). Otherwise, state your inferred defaults briefly and proceed; if no evidence or collection capability is available, halt with `status: "collection-gap"`.
-- **Presenting results (strict blind by default):**
-  - Run `python scripts/cti_assess.py render <file> --blind` first. Default `--blind` is **strict** (hides `claim.statement`/`narrative`, `ai_judgment`, `routing_rationale`, ACH cell scores/reasoning, pivotal row hints, scenario framings + shuffles order, non-ACH AI ratings/alignments, local KAC statements, Devil's Advocacy, `overall_quality`, and `skill_chain`; `--strict-blind` is an alias; `--light-blind` keeps cells/ratings visible for rapid triage).
-  - Keep `evidence[].summary`, `cluster-diamond` vertex notes, `chronology` events, `deception-check` notes, `signposts[].observable`, and `links[].note` neutral without polarity/hypothesis leaks.
+- **Presenting results (transparent by default; optional blind review for critical calls):**
+  - By default, present the transparent brief via `python scripts/cti_assess.py render <file>` (or `--consumer` for a concise stakeholder view) so analysts can immediately read the verdict, learn from the structured reasoning, and weigh in where needed.
+  - When the user asks for an unanchored review—or on critical/contested judgments (e.g., key incident attribution, close-call ACH ties, or `blind_audit_sample` audits)—run `render <file> --blind` first (default `--blind` is **strict**: hides `claim.statement`/`narrative`, `ai_judgment`, `routing_rationale`, ACH cell scores/reasoning, pivotal row hints, scenario framings + shuffles order, non-ACH AI ratings/alignments, local KAC statements, Devil's Advocacy, `overall_quality`, and `skill_chain`; `--strict-blind` is an alias; `--light-blind` keeps cells/ratings visible for rapid triage).
+  - Keep `evidence[].summary`, `cluster-diamond` vertex notes, `chronology` events, `deception-check` notes, `signposts[].observable`, and `links[].note` neutral without polarity/hypothesis leaks so opt-in `--blind` reviews stay valid.
   - Standalone `challenges` `devils-advocacy` critiques remain visible in `--blind`.
-  - When recording decisions, use `review --interactive` (auto-defaults to `light` blind on internal Tier 1, `strict` otherwise) or non-interactive `review` flags (`--verified-evidence` accepts `all`, `--reviewed-assumptions` accepts `high`, `all`, or linked upstream `ASM-ID#A#` anchors alongside local `A#`, and `--alternative-considered` is optional for internal Tier 1 `lightweight` records while required for Tier 2/3 and `external-tlp-*`).
+  - When recording decisions, use `review --interactive` (for guided blind → reveal sign-off; auto-defaults to `light` blind on internal Tier 1, `strict` otherwise) or non-interactive `review` flags (`--verified-evidence` accepts `all`, `--reviewed-assumptions` accepts `high`, `all`, or linked upstream `ASM-ID#A#` anchors alongside local `A#`, and `--alternative-considered` is optional for Tier 1/2 `lightweight`/`standard` records and required for Tier 3 / `high`-differential / multi-reviewer / `external-tlp-*` `strict` records).
 
 ## Mode Selection
 
@@ -90,9 +91,9 @@ Produces validated `v0.1.0` Assessment Objects matching `schema/assessment.schem
      - **Non-blocking gap (proceed):** If evidence supports a defensible draft call despite secondary blind spots, emit `status: "ai-candidate"` and still list the follow-on items in `collection_gaps[]` for collection tasking.
      - Only populate `recommended_pivot` with a tool URI (`siem://`, `opencti://`, `misp://`, `synapse://`, etc.) if that tool is configured in `templates/requirements.md` or explicitly requested by the user (otherwise omit or set `null`).
 
-4. **Phase 3 — Locked-State Synthesis & Unanchored Review:**
+4. **Phase 3 — Locked-State Synthesis & Review:**
    - Only after Phase 2 locks (and `recalc-ach` runs if ACH was used), write `claim.statement` (`<= 280` chars, **affirmative and modal/hedge-free**—avoid `likely`, `unlikely`, `probably`, `possibly`, `may be`, `might be`, `almost certain`, `uncertain`, `uncertainty`, `not conclusively`, `insufficient evidence to`, so Brier scoring maps `confirmed` unambiguously to `y = 1`), `[E#]`-grounded `claim.narrative` (`<= 800` chars), and `judgment.ai_judgment` (respecting ACH `sensitivity.close_call`, `single_group_dominant`, low-weight-only pivotal close calls, and high `deception-check` likelihood). **Single-source concentration discipline:** when `unique_source_count <= 1`, default `analytic_confidence` to `low` (or justify `moderate` with explicit `quality-of-info.corroboration_gaps`). On `ai-candidate`, mirror `ai_judgment` into `effective_judgment` with `set_by: "ai-unreviewed"`.
-   - Generate a **strict unanchored review brief** with `render <file> --blind` before revealing `ai_judgment`.
+   - Present the transparent brief via `render <file>` (or `--consumer`) by default so analysts can learn from the analysis and weigh in; offer `render <file> --blind` for critical, contested, or sampled unanchored reviews.
 
 ## Lifecycle Operations
 
@@ -105,6 +106,8 @@ Produces validated `v0.1.0` Assessment Objects matching `schema/assessment.schem
 | Assumption blast-radius check | `python scripts/cti_assess.py blast-radius --target "<ASM-ID>#A1" --dir <working_dir> [--flag-needs-review]` |
 | Process & Brier calibration | `python scripts/cti_assess.py calibration --dir <working_dir>` |
 | Export STIX 2.1 bundle | `python scripts/cti_assess.py export-stix <file> [--output <bundle.json>]` |
+| Local HTML workbench & blind-review UI | `python scripts/cti_assess.py serve --dir <working_dir> [--open]` |
+| Portable offline HTML snapshot | `python scripts/cti_assess.py export-html <working_dir> --output <out.html> [--include-snapshots]` |
 | Query archive `L0` | `python scripts/cti_assess.py query --dir <working_dir> [--text ...] [--fragile-only] [--active-only]` |
 | Rubric eval & orphan check | `python scripts/cti_assess.py eval <working_dir>` |
 

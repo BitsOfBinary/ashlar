@@ -422,7 +422,7 @@ class TestLifecycleAndCli(unittest.TestCase):
             ]
             cti_assess.save_json(p_t2, t2_rec)
 
-            # Missing alt fails on standard profile
+            # Missing alt now succeeds on standard (Tier 2) profile
             s_t2_noalt, e_t2_noalt, _ = cti_assess.review_record(
                 p_t2,
                 decision="endorse",
@@ -434,7 +434,21 @@ class TestLifecycleAndCli(unittest.TestCase):
                 dry_run=True,
             )
             self.assertEqual(s_t2_noalt["verification_profile"], "standard")
-            self.assertTrue(any("alternative_considered" in e for e in e_t2_noalt), e_t2_noalt)
+            self.assertEqual(e_t2_noalt, [], e_t2_noalt)
+            self.assertNotIn("alternative_considered", s_t2_noalt["verification"])
+
+            # Too-short alt (<10 chars) still fails on standard profile
+            _, e_t2_short, _ = cti_assess.review_record(
+                p_t2,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Short alt supplied.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=["A1"],
+                alternative_considered="short",
+                dry_run=True,
+            )
+            self.assertTrue(any("alternative_considered" in e for e in e_t2_short), e_t2_short)
 
             # Omitting high-fragility KAC warns on standard profile (no error)
             _, e_t2_warn, w_t2_warn = cti_assess.review_record(

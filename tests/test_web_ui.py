@@ -857,6 +857,12 @@ class TestSecurityHardeningAndCsp(_ServerTestBase):
             self.assertEqual(stats["snapshot_count"], 0)
             self.assertEqual(stats["skipped_snapshots"], 1)
 
+    def test_duplicate_port_bind_rejected(self) -> None:
+        srv, _, _ = self._start_server(EXAMPLES_DIR)
+        host, port = srv.server_address[:2]
+        with self.assertRaises(OSError):
+            ashlar_web.create_server(EXAMPLES_DIR, host=host, port=port)
+
 
 class TestBlindParityAndScopedExports(_ServerTestBase):
     def test_blind_strips_claim_title_and_emits_path_map_only_in_full(self) -> None:
@@ -1001,7 +1007,7 @@ const assert = require('assert');
 function trunc(v, m) { const s = String(v ?? ''); return s.length > m ? s.slice(0, m - 1) + '…' : s; }
 function plainPhia(id) { return id || 'Not assigned'; }
 """
-        for fname in ("quoteArg", "parseTargetToken", "localBlast", "computeBlindAgreement"):
+        for fname in ("quoteArg", "parseTargetToken", "localBlast", "computeBlindAgreement", "shouldShowEvidenceChecks", "shouldShowKacChecks"):
             m_fn = re.search(rf"(function {fname}\([\s\S]*?\n  \}})", main_js)
             self.assertIsNotNone(m_fn, f"Could not extract {fname}")
             harness += "\n" + m_fn.group(1) + "\n"
@@ -1054,6 +1060,47 @@ const cmp = computeBlindAgreement(
   { blindChoice: "path-0", blindChoiceSkipLikelihood: false, blindPhia: "realistic-possibility", blindConf: "moderate" }
 );
 assert.strictEqual(cmp.badge, "Divergent");
+
+// 4) shouldShowEvidenceChecks / shouldShowKacChecks enforce Option A visibility rules
+const activeMeta = { is_terminal: false };
+const termMeta = { is_terminal: true };
+const closedWi = { weighInOpen: false, decision: "endorse" };
+const endorseWi = { weighInOpen: true, decision: "endorse" };
+const amendWi = { weighInOpen: true, decision: "amend" };
+const deferWi = { weighInOpen: true, decision: "defer" };
+const rejectWi = { weighInOpen: true, decision: "reject" };
+const retractWi = { weighInOpen: true, decision: "retract" };
+
+// Passive reading -> hidden
+assert.strictEqual(shouldShowEvidenceChecks(activeMeta, closedWi, false, false, false), false);
+assert.strictEqual(shouldShowKacChecks(activeMeta, closedWi, false, false, false, false), false);
+// Terminal record -> always hidden
+assert.strictEqual(shouldShowEvidenceChecks(termMeta, endorseWi, false, false, false), false);
+assert.strictEqual(shouldShowEvidenceChecks(termMeta, endorseWi, true, false, false), false);
+assert.strictEqual(shouldShowKacChecks(termMeta, endorseWi, false, false, false, false), false);
+assert.strictEqual(shouldShowKacChecks(termMeta, endorseWi, true, false, false, false), false);
+// Consumer view -> always hidden
+assert.strictEqual(shouldShowEvidenceChecks(activeMeta, endorseWi, false, true, false), false);
+assert.strictEqual(shouldShowKacChecks(activeMeta, endorseWi, false, false, true, false), false);
+// Read-only live Weigh-In -> hidden
+assert.strictEqual(shouldShowEvidenceChecks(activeMeta, endorseWi, false, false, true), false);
+assert.strictEqual(shouldShowKacChecks(activeMeta, endorseWi, false, false, false, true), false);
+// Blind Step 1 in read-only live demo -> evidence shown, KAC hidden
+assert.strictEqual(shouldShowEvidenceChecks(activeMeta, closedWi, true, false, true), true);
+assert.strictEqual(shouldShowKacChecks(activeMeta, closedWi, true, false, false, true), false);
+// Light blind writable/static -> both shown; strict blind -> KAC hidden
+assert.strictEqual(shouldShowKacChecks(activeMeta, closedWi, true, false, false, false), true);
+assert.strictEqual(shouldShowKacChecks(activeMeta, closedWi, true, true, false, false), false);
+// Transparent Weigh-In endorse/amend -> both shown
+assert.strictEqual(shouldShowEvidenceChecks(activeMeta, endorseWi, false, false, false), true);
+assert.strictEqual(shouldShowEvidenceChecks(activeMeta, amendWi, false, false, false), true);
+assert.strictEqual(shouldShowKacChecks(activeMeta, endorseWi, false, false, false, false), true);
+assert.strictEqual(shouldShowKacChecks(activeMeta, amendWi, false, false, false, false), true);
+// Transparent Weigh-In defer/reject/retract -> both hidden
+for (const wi of [deferWi, rejectWi, retractWi]) {
+  assert.strictEqual(shouldShowEvidenceChecks(activeMeta, wi, false, false, false), false);
+  assert.strictEqual(shouldShowKacChecks(activeMeta, wi, false, false, false, false), false);
+}
 console.log("JS_OK");
 """
         run_js = subprocess.run([node, "-e", harness], capture_output=True, text=True)
@@ -1066,6 +1113,20 @@ console.log("JS_OK");
         self.assertIn('document.execCommand("copy")', main_js)
         self.assertIn("st.showAllEvidence = true;", main_js)
         self.assertIn('ev.target.id === "blastInput" && ev.key === "Enter"', main_js)
+        for needle in (
+            "weighInVerifyEv",
+            "weighInVerifyKac",
+            "evDrawerMeta",
+            "kacDrawerMeta",
+            "toggle-ev-chip",
+            "toggle-kac-chip",
+            "jump-chk",
+            "RATIONALE_PROMPT",
+            "Rationale for agreeing *",
+            "Competing explanation considered (optional)",
+            "pivotal source (decisive in ACH",
+        ):
+            self.assertIn(needle, main_js)
 
 
 if __name__ == "__main__":

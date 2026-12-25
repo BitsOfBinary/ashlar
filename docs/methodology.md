@@ -149,7 +149,7 @@ By default, present `python scripts/cti_assess.py render <file>` (or `--consumer
 Replaces boolean checkboxes with verifiable, **tier-proportional** fields:
 - `verified_evidence_refs`: exact `evidence[].id` list spot-checked by the reviewer (`minItems: 1`, validated against `evidence[]`; CLI shortcut `all` expands to every evidence ID)
 - `reviewed_assumption_ids`: exact KAC/upstream assumption IDs reviewed (CLI shortcuts `high` and `all` expand to local `high`-fragility KAC IDs or all local + linked assumptions)
-- `alternative_considered`: concise note (`10-300` chars) on the main competing explanation weighed (optional in `lightweight` and `standard`, required in `strict`)
+- `alternative_considered`: optional concise note (`10-300` chars if set) on the main competing explanation weighed (emits a soft warning if omitted on `strict` records)
 - `unanchored_review`: boolean recording whether the reviewer reached their decision via `--blind` before revealing `ai_judgment`
 - `blind_mode`: optional `"strict" | "light" | "none"` recording which blind mode was used before sign-off
 
@@ -157,7 +157,7 @@ Replaces boolean checkboxes with verifiable, **tier-proportional** fields:
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **`lightweight`** | Tier 1 (or unset tier with `decision_differential: low\|none`) and not escalated to `strict` | Required (`>= 1`) | Optional (`10-300` chars if set) | Warning | `light` |
 | **`standard`** | Tier 2 internal (non-`high` differential) or unset tier with `moderate`/unset differential | Required (`>= 1`) | Optional (`10-300` chars if set) | Warning | `strict` |
-| **`strict`** | Tier 3, `decision_differential: high`, `required_reviewers > 1`, or `external-tlp-*` clearance | Required (`>= 1`) | Required (`10-300` chars) | Hard error | `strict` |
+| **`strict`** | Tier 3, `decision_differential: high`, `required_reviewers > 1`, or `external-tlp-*` clearance | Required (`>= 1`) | Optional (`10-300` chars if set; warns if omitted) | Hard error | `strict` |
 
 In `review --interactive`, available evidence IDs are shown above the prompt, KAC/linked assumptions are listed with `[HIGH]` tags before the assumption prompt, and `--blind-mode` defaults automatically to `light` for `lightweight` records (`strict` otherwise).
 

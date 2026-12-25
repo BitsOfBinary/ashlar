@@ -2917,9 +2917,9 @@ def _validate_reviews(
             continue
         if ver_profile == "strict":
             alt_val = ver.get("alternative_considered")
-            if not isinstance(alt_val, str) or not (10 <= len(alt_val.strip()) <= 300):
-                errors.append(
-                    f"{path}: Review '{rev_id}' ({dec}) requires verification.alternative_considered (10-300 chars) for {ver_profile} verification profile."
+            if alt_val is None or (isinstance(alt_val, str) and not alt_val.strip()):
+                warnings.append(
+                    f"{path}: Review '{rev_id}' ({dec}, {ver_profile} profile) omits optional verification.alternative_considered."
                 )
         for eid in (_as_list(ver.get("verified_evidence_refs"))):
             if eid not in ev_ids:
@@ -4155,11 +4155,7 @@ def review_record(
 
     if decision in {"endorse", "amend"}:
         ev_refs, a_ids = _expand_verification_shortcuts(data, ev_refs, a_ids)
-        if ver_profile == "strict" and not (10 <= len(alt_text) <= 300):
-            pre_errors.append(
-                f"{assessment_path}: decision '{decision}' requires --alternative-considered (10-300 chars) for {ver_profile} verification profile."
-            )
-        elif alt_text and not (10 <= len(alt_text) <= 300):
+        if alt_text and not (10 <= len(alt_text) <= 300):
             pre_errors.append(
                 f"{assessment_path}: --alternative-considered must be 10-300 chars when supplied."
             )
@@ -4298,10 +4294,7 @@ def interactive_review(
     ]
     ev_hint = f" [{', '.join(avail_ev_ids)}]" if avail_ev_ids else ""
     verified_raw = input(f"Verified evidence IDs{ev_hint} (comma-separated or 'all'): ").strip()
-    if ver_profile in {"lightweight", "standard"}:
-        alt_text = input("Alternative seriously considered (optional for Tier 1/2; >= 10 chars or blank to skip): ").strip()
-    else:
-        alt_text = input("Alternative seriously considered (>= 10 chars): ").strip()
+    alt_text = input("Competing explanation considered (optional; >= 10 chars or blank to skip): ").strip()
     _write_stdout_text("\n=== STAGE 2: FULL AI ASSESSMENT REVEALED ===\n")
     _write_stdout_text(render_markdown(data, assessment_path, blind=False) + "\n")
     rev_id = reviewer or input("Reviewer ID (e.g. analyst:you): ").strip()
@@ -6202,12 +6195,8 @@ def render_markdown(
             a_csv = ",".join(assump_refs)
             a_flag = f" --reviewed-assumptions {a_csv}" if a_csv else ""
         ver_profile = get_verification_profile(data)
-        if ver_profile in {"lightweight", "standard"}:
-            alt_step = "3. **Alternative considered (`--alternative-considered`, optional for Tier 1/2; >=10 chars if set):** ________________________"
-            alt_flag = ""
-        else:
-            alt_step = "3. **Alternative seriously considered (`--alternative-considered`, >=10 chars):** ________________________"
-            alt_flag = ' --alternative-considered "..."'
+        alt_step = "3. **Competing explanation considered (`--alternative-considered`, optional; >=10 chars if set):** ________________________"
+        alt_flag = ""
         lines.extend([
             "",
             "## Reviewer Blind Call Worksheet",
@@ -7386,7 +7375,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--rationale", help="Concise review rationale.")
     p_rev.add_argument("--verified-evidence", help="Comma-separated evidence IDs verified (e.g. E1,E2) or 'all'.")
     p_rev.add_argument("--reviewed-assumptions", help="Comma-separated KAC assumption IDs reviewed (e.g. A1,A2), 'high', or 'all'.")
-    p_rev.add_argument("--alternative-considered", help="Alternative hypothesis/explanation seriously considered (optional for internal Tier 1 lightweight records).")
+    p_rev.add_argument("--alternative-considered", help="Optional competing hypothesis/explanation considered (>=10 chars if set; warns if omitted on strict records).")
     p_rev.add_argument("--unanchored", action="store_true", help="Mark review as completed via unanchored blind call.")
     p_rev.add_argument("--blind-mode", choices=["strict", "light", "none"], help="Blind review mode used before reveal.")
     p_rev.add_argument("--phia", choices=list(PHIA_ORDER.keys()), help="Updated UK PHIA probability band (for amend).")

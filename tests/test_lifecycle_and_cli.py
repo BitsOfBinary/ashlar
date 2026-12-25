@@ -370,8 +370,8 @@ class TestLifecycleAndCli(unittest.TestCase):
                 if diff_val is not None:
                     esc_rec["decision_context"]["decision_differential"] = diff_val
                 cti_assess.save_json(p_esc, esc_rec)
-                # Omitting alternative_considered AND A1 both fail under strict
-                s_esc, e_esc, _ = cti_assess.review_record(
+                # Omitting alternative_considered warns under strict; missing A1 still fails
+                s_esc, e_esc, w_esc = cti_assess.review_record(
                     p_esc,
                     decision="endorse",
                     reviewer="analyst:a",
@@ -383,8 +383,24 @@ class TestLifecycleAndCli(unittest.TestCase):
                     dry_run=True,
                 )
                 self.assertEqual(s_esc["verification_profile"], "strict", label)
-                self.assertTrue(any("alternative_considered" in e for e in e_esc), (label, e_esc))
+                self.assertFalse(any("alternative_considered" in e for e in e_esc), (label, e_esc))
+                self.assertTrue(any("alternative_considered" in w for w in w_esc), (label, w_esc))
                 self.assertTrue(any("high-fragility" in e and "A1" in e for e in e_esc), (label, e_esc))
+
+                # With A1 reviewed and alternative_considered omitted, strict endorse succeeds with warning
+                _, e_esc_ok, w_esc_ok = cti_assess.review_record(
+                    p_esc,
+                    decision="endorse",
+                    reviewer="analyst:a",
+                    rationale="Strict endorse with A1 checked and no optional alt.",
+                    verified_evidence_refs=["E1"],
+                    reviewed_assumption_ids=["A1"],
+                    alternative_considered=None,
+                    clearance=clr_val,
+                    dry_run=True,
+                )
+                self.assertEqual(e_esc_ok, [], (label, e_esc_ok))
+                self.assertTrue(any("alternative_considered" in w for w in w_esc_ok), (label, w_esc_ok))
 
             # 4. Tier 2 internal (non-high diff) requires alt; missing high-fragility KAC on endorse is warning
             shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")

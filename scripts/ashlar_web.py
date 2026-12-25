@@ -1737,6 +1737,12 @@ class _PayloadTooLargeError(Exception):
     pass
 
 
+class _AshlarHTTPServer(http.server.ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR allows silently binding an actively listening port,
+    # causing an older server instance to keep serving requests.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def create_server(
     directory: Path,
     *,
@@ -1772,7 +1778,7 @@ def create_server(
         "id_cache": None,
     }
     handler_cls = _make_handler(ctx)
-    server = http.server.ThreadingHTTPServer((host, port), handler_cls)
+    server = _AshlarHTTPServer((host, port), handler_cls)
     return server, ctx
 
 
@@ -2048,6 +2054,21 @@ __ASHLAR_META_CSP__
   .ev-item input[type="checkbox"] { width: 16px; height: 16px; margin-top: 2px; cursor: pointer; flex-shrink: 0; accent-color: var(--primary); }
   .ev-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
+  /* Compact inline verification pickers inside Weigh-In */
+  .vpick-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .vpick-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px; font-size: 12px;
+    background: var(--card); border: 1px solid var(--control-border); color: var(--fg);
+  }
+  .vpick-chip.checked {
+    border-color: var(--primary); background: var(--info-bg);
+    color: var(--primary-text); font-weight: 600;
+  }
+  .vpick-chip.warn-req:not(.checked) {
+    border-color: var(--warning); background: var(--warning-bg); color: var(--warning);
+  }
+
   /* Inline lightweight disclosures */
   details.inline-more { margin-top: 6px; }
   details.inline-more > summary {
@@ -2165,6 +2186,11 @@ __ASHLAR_META_CSP__
   }
   .chk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
   .chk-item.done { color: var(--success); font-weight: 600; }
+  .chk-btn {
+    background: transparent; border: none; padding: 2px 4px;
+    font-size: 12px; color: inherit; border-radius: 4px;
+  }
+  .chk-btn:hover { background: var(--secondary); text-decoration: underline; }
 
   /* Graph & Legend Swatches */
   .graph-wrap {
@@ -2545,6 +2571,33 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     reject: "Reject this assessment as inaccurate or unsupported (inactive)",
     retract: "Retract a previously published/endorsed assessment (permanent terminal state)"
   };
+  const RATIONALE_PROMPT = {
+    endorse: {
+      label: "Rationale for agreeing *",
+      placeholder: "e.g. AI reasoning sound against checked sources; A1 caveat noted",
+      hint: "Why you agree with the call (a short line like \u201cAI reasoning sound against checked evidence\u201d is fine)."
+    },
+    amend: {
+      label: "Rationale for adjusting *",
+      placeholder: "e.g. Lowered to Realistic possibility \u2014 single vendor source lacks corroboration",
+      hint: "Explain why you changed the likelihood, confidence, statement, or scores."
+    },
+    defer: {
+      label: "Reason for parking *",
+      placeholder: "e.g. Waiting for internal EDR telemetry or vendor update before signing off",
+      hint: "Note what you are waiting on so you or a teammate knows when to revisit."
+    },
+    reject: {
+      label: "Reason for rejecting *",
+      placeholder: "e.g. Circular reporting or misread source invalidates core claim",
+      hint: "Explain why this assessment should not be relied on."
+    },
+    retract: {
+      label: "Reason for retracting *",
+      placeholder: "e.g. Upstream vendor corrected attribution; no longer safe to rely on",
+      hint: "Record why this published assessment is being permanently withdrawn."
+    }
+  };
   const ACH_LEGEND = "Score guide: CC = Strongly consistent \u00b7 C = Consistent \u00b7 N = Neutral \u00b7 I = Inconsistent (1\u00d7wt) \u00b7 II = Strongly inconsistent (2\u00d7wt). Lower total = better fit.";
   const STATUS_URGENCY = {
     "needs-review": 0, "collection-gap": 1, "in-review": 2, "ai-candidate": 3,
@@ -2652,6 +2705,19 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   }
   function canUseView(v) { return allowedViewsList().includes(v); }
   function isReadOnlyLive() { return Boolean(BOOT.mode === "live" && BOOT.read_only); }
+
+  function shouldShowEvidenceChecks(meta, st, isBlind, isConsumer, readOnlyLive) {
+    if (isConsumer || !meta || meta.is_terminal) return false;
+    if (isBlind) return true; // Needed in Blind Step 1 even in read-only demo or offline snapshot
+    if (readOnlyLive) return false;
+    return Boolean(st && st.weighInOpen && (st.decision === "endorse" || st.decision === "amend"));
+  }
+
+  function shouldShowKacChecks(meta, st, isBlind, isStrict, isConsumer, readOnlyLive) {
+    if (isConsumer || isStrict || !meta || meta.is_terminal || readOnlyLive) return false;
+    if (isBlind) return true; // light-blind when writable or static snapshot
+    return Boolean(st && st.weighInOpen && (st.decision === "endorse" || st.decision === "amend"));
+  }
 
   function updateChromeVars() {
     const tb = document.getElementById("topbar");
@@ -3530,7 +3596,37 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     </details>`;
   }
 
-  function renderEvidenceItems(evList, st, isBlind, isConsumer, limitCount) {
+  function formatEvidenceDrawerMeta(evList, meta, st, isConsumer, showEvChecks) {
+    const evDerived = (meta.source_breakdown || {}).derived_count || 0;
+    const evBg = (meta.source_breakdown || {}).baseline_context_count || 0;
+    let firstSeg = `${evList.length} item${evList.length === 1 ? "" : "s"}`;
+    if (showEvChecks) {
+      firstSeg = `${st.verifiedEv.size}/${evList.length} checked`;
+    } else if (!isConsumer) {
+      const priorVer = evList.filter(e => e.verified_by_human).length;
+      if (priorVer > 0) firstSeg = `${priorVer}/${evList.length} verified`;
+    }
+    return [
+      firstSeg,
+      evDerived ? `${evDerived} repost` : "",
+      evBg ? `${evBg} bg` : ""
+    ].filter(Boolean).join(" \u00b7 ");
+  }
+
+  function formatKacDrawerMeta(assumps, upstreamAssumps, st, showKacChecks) {
+    const totalCount = assumps.length + upstreamAssumps.length;
+    const highCount = assumps.filter(a => a.fragility === "high").length;
+    if (showKacChecks) {
+      const highLeft = assumps.filter(a => a.fragility === "high" && !st.reviewedKac.has(a.id)).length;
+      const checkedCount = assumps.filter(a => st.reviewedKac.has(a.id)).length +
+        upstreamAssumps.filter(u => st.reviewedKac.has(u.target_id)).length;
+      return `${highLeft > 0 ? `<span class="pill warn">${highLeft} high risk</span> ` : ""}<span class="muted small">${checkedCount}/${totalCount} checked</span>`;
+    }
+    return `${highCount > 0 ? `<span class="pill warn">${highCount} high risk</span> ` : ""}<span class="muted small">${totalCount} total</span>`;
+  }
+
+  function renderEvidenceItems(evList, st, isBlind, isConsumer, limitCount, showChecks) {
+    const canCheck = Boolean(showChecks);
     const showSlice = limitCount && !st.showAllEvidence && evList.length > limitCount;
     const visible = showSlice ? evList.slice(0, limitCount) : evList;
     let html = visible.map(ev => {
@@ -3542,7 +3638,13 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       }
       if (sg.derived_from && sg.derived_from.length) alertTags.push(`<span class="pill warn">repost of ${esc(sg.derived_from.join(", "))}</span>`);
       if (!isConsumer && sg.deception_risk && sg.deception_risk !== "low") alertTags.push(`<span class="pill warn">deception: ${esc(sg.deception_risk)}</span>`);
-      if (!isBlind && !isConsumer && ev.verified_by_human) alertTags.push(`<span class="pill ok" title="Verified by a previous reviewer">verified</span>`);
+      if (!isBlind && !isConsumer && ev.verified_by_human) {
+        if (canCheck) {
+          alertTags.push(`<span class="pill ok" title="Verified in a prior review \u2014 tick the box if you also spot-checked it for this review">verified (prior)</span>`);
+        } else {
+          alertTags.push(`<span class="pill ok" title="Verified in a prior review">verified</span>`);
+        }
+      }
       const admCode = sg.admiralty_grade && sg.admiralty_grade.code;
       const gradeLabel = [sg.simple_grade, admCode].filter(Boolean).join(" ");
       const gradeTitle = admiraltyTooltip(admCode);
@@ -3570,8 +3672,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       const detailsHtml = (ev.excerpt || sg.notes || (!href && ev.source_ref))
         ? `<details class="inline-more"><summary>Notes &amp; excerpt</summary><div class="inline-more-body">${detailBits.join("")}</div></details>`
         : (ev.captured_at ? `<div class="muted small" style="margin-top:3px;">Captured ${esc(String(ev.captured_at).slice(0, 10))}</div>` : "");
-      return `<div class="ev-item ${checked ? "checked" : ""}" id="ev-item-${esc(ev.id)}">
-        ${isConsumer ? "" : `<input type="checkbox" id="ev-chk-${esc(ev.id)}" ${checked ? "checked" : ""} aria-label="Mark ${esc(ev.id)} verified" data-change-action="toggle-ev" data-ev="${esc(ev.id)}" />`}
+      return `<div class="ev-item ${canCheck && checked ? "checked" : ""}" id="ev-item-${esc(ev.id)}">
+        ${canCheck ? `<input type="checkbox" id="ev-chk-${esc(ev.id)}" ${checked ? "checked" : ""} aria-label="Mark ${esc(ev.id)} checked for this review" data-change-action="toggle-ev" data-ev="${esc(ev.id)}" />` : ""}
         <div class="ev-body">
           <div class="between" style="gap:6px;">
             <div class="row" style="gap:6px;">
@@ -3796,20 +3898,27 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const upstreamAssumps = (rec.links || []).filter(lk => lk && lk.target_type === "assumption" && lk.target_id);
     if (!assumps.length && !upstreamAssumps.length) return "";
     const highCount = assumps.filter(a => a.fragility === "high").length;
-    const highLeft = assumps.filter(a => a.fragility === "high" && !st.reviewedKac.has(a.id)).length;
-    const checkedCount = assumps.filter(a => st.reviewedKac.has(a.id)).length +
-      upstreamAssumps.filter(u => st.reviewedKac.has(u.target_id)).length;
     const totalCount = assumps.length + upstreamAssumps.length;
     const ovCount = Object.keys(st.kacOverrides).length;
+    const showKacChecks = shouldShowKacChecks(meta, st, isBlind, isStrict, false, isReadOnlyLive());
     const showStatusSelect = !isBlind && !meta.is_terminal && (st.weighInOpen || ovCount > 0);
-    const reqNote = (!isBlind && isStrictProfile(meta) && highCount > 0)
-      ? `<div class="muted small" style="margin-bottom:10px;">High-risk assumptions must be checked before you can endorse this high-stakes assessment.</div>` : "";
+    let helperNote = "";
+    if (showKacChecks) {
+      if (!isBlind && isStrictProfile(meta) && highCount > 0) {
+        helperNote = "Tick assumptions you reviewed for this Endorse/Amend review. All high-risk assumptions are required to endorse this high-stakes assessment.";
+      } else if (isBlind) {
+        helperNote = "Optional: tick assumptions you reviewed to include them in your review record.";
+      } else {
+        helperNote = "Tick assumptions you reviewed to record them in this Endorse/Amend review.";
+      }
+    }
+    const reqNote = helperNote ? `<div class="muted small" style="margin-bottom:10px;">${esc(helperNote)}</div>` : "";
     let body = reqNote + assumps.map(a => {
       const isHigh = a.fragility === "high";
       const checked = st.reviewedKac.has(a.id);
       const curSt = st.kacOverrides[a.id] || a.status || "unverified";
-      return `<div class="ev-item ${checked ? "checked" : ""}" style="${isHigh && !checked ? "border-color:var(--warning);" : ""}">
-        <input type="checkbox" ${checked ? "checked" : ""} aria-label="Mark assumption ${esc(a.id)} reviewed" data-change-action="toggle-kac" data-kac="${esc(a.id)}" />
+      return `<div class="ev-item ${showKacChecks && checked ? "checked" : ""}" style="${showKacChecks && isHigh && !checked ? "border-color:var(--warning);" : ""}">
+        ${showKacChecks ? `<input type="checkbox" ${checked ? "checked" : ""} aria-label="Mark assumption ${esc(a.id)} reviewed" data-change-action="toggle-kac" data-kac="${esc(a.id)}" data-kac-chk="${esc(a.id)}" data-high-risk="${isHigh ? "1" : "0"}" />` : ""}
         <div class="ev-body">
           <div class="between" style="gap:6px;">
             <div class="row" style="gap:6px;">
@@ -3833,8 +3942,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       body += `<div class="muted small" style="font-weight:600; margin:10px 0 6px;">Linked upstream assumptions</div>` +
         upstreamAssumps.map(u => {
           const checked = st.reviewedKac.has(u.target_id);
-          return `<div class="ev-item ${checked ? "checked" : ""}">
-            <input type="checkbox" ${checked ? "checked" : ""} aria-label="Mark linked assumption ${esc(u.target_id)} reviewed" data-change-action="toggle-kac" data-kac="${esc(u.target_id)}" />
+          return `<div class="ev-item ${showKacChecks && checked ? "checked" : ""}">
+            ${showKacChecks ? `<input type="checkbox" ${checked ? "checked" : ""} aria-label="Mark linked assumption ${esc(u.target_id)} reviewed" data-change-action="toggle-kac" data-kac="${esc(u.target_id)}" data-kac-chk="${esc(u.target_id)}" data-high-risk="0" />` : ""}
             <div class="ev-body"><div class="between"><span class="mono"><strong>${esc(u.target_id)}</strong> <span class="muted small">${esc(u.relationship)}</span></span><button type="button" class="ghost small" style="padding:2px 6px;" data-action="jump-blast" data-target="${esc(u.target_id)}">Impact &#8599;</button></div>${u.note ? `<div class="muted small" style="margin-top:3px;">${esc(u.note)}</div>` : ""}</div>
           </div>`;
         }).join("");
@@ -3842,10 +3951,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (!isBlind && ovCount) {
       body += `<div class="between small" style="margin-top:8px;"><span style="color:var(--primary-text); font-weight:600;">${ovCount} assumption override${ovCount === 1 ? "" : "s"} staged.</span><button type="button" class="secondary small" data-action="reset-kac">Reset assumption overrides</button></div>`;
     }
-    const rightBits = [];
-    if (highLeft > 0) rightBits.push(`<span class="pill warn">${highLeft} high risk</span>`);
-    rightBits.push(`<span class="muted small">${checkedCount}/${totalCount} checked</span>`);
-    return drawerHtml("drawer-kac", `Key assumptions (${totalCount})`, rightBits.join(" "), body, false);
+    const rightBadge = `<span id="kacDrawerMeta" class="row" style="gap:4px;">${formatKacDrawerMeta(assumps, upstreamAssumps, st, showKacChecks)}</span>`;
+    return drawerHtml("drawer-kac", `Key assumptions (${totalCount})`, rightBadge, body, false);
   }
 
   function getBlindOptions(rec, meta) {
@@ -4062,20 +4169,19 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (meta.is_terminal || st.view === "consumer") { bar.classList.add("hidden"); updateChromeVars(); return; }
 
     if (st.stage === 1) {
-      const needAlt = isStrictProfile(meta);
       const optsInfo = getBlindOptions(rec, meta);
       const okEv = st.verifiedEv.size >= 1;
       const hasOptionList = optsInfo.options.length > 0;
       const okChoice = hasOptionList ? Boolean(st.blindChoice) : (st.blindCall.trim().length >= 10);
       const okRate = st.blindChoiceSkipLikelihood || (Boolean(st.blindPhia) && Boolean(st.blindConf));
       const altLen = st.altConsidered.trim().length;
-      const okAlt = !needAlt || altLen >= 10;
+      const okAlt = altLen === 0 || (altLen >= 10 && altLen <= 300);
       const ready = okEv && okChoice && okRate && okAlt;
       bar.innerHTML = `<div class="chk-row" role="status" aria-live="polite">
-        <span class="chk-item ${okEv ? "done" : ""}">${okEv ? "\u2713" : "\u25cb"} 1+ source (${st.verifiedEv.size})</span>
-        <span class="chk-item ${okChoice ? "done" : ""}">${okChoice ? "\u2713" : "\u25cb"} ${hasOptionList ? "Option picked" : `Answer (${st.blindCall.trim().length}/10+)`}</span>
-        <span class="chk-item ${okRate ? "done" : ""}">${okRate ? "\u2713" : "\u25cb"} ${st.blindChoiceSkipLikelihood ? "Halt confirmed" : "Likelihood & conf"}</span>
-        ${needAlt ? `<span class="chk-item ${okAlt ? "done" : ""}">${okAlt ? "\u2713" : "\u25cb"} Alternative (${altLen}/10+)</span>` : ""}
+        <button type="button" class="chk-btn chk-item ${okEv ? "done" : ""}" data-action="jump-chk" data-chk="ev">${okEv ? "\u2713" : "\u25cb"} 1+ source (${st.verifiedEv.size})</button>
+        <button type="button" class="chk-btn chk-item ${okChoice ? "done" : ""}" data-action="jump-chk" data-chk="choice">${okChoice ? "\u2713" : "\u25cb"} ${hasOptionList ? "Option picked" : `Answer (${st.blindCall.trim().length}/10+)`}</button>
+        <button type="button" class="chk-btn chk-item ${okRate ? "done" : ""}" data-action="jump-chk" data-chk="rate">${okRate ? "\u2713" : "\u25cb"} ${st.blindChoiceSkipLikelihood ? "Halt confirmed" : "Likelihood & conf"}</button>
+        ${(altLen > 0 && !okAlt) ? `<button type="button" class="chk-btn chk-item" data-action="jump-chk" data-chk="alt">\u25cb Competing note (${altLen}/10+ or clear)</button>` : ""}
       </div>
       <button type="button" class="primary" ${ready ? "" : 'aria-disabled="true"'} data-action="complete-s1" data-ready="${ready ? "1" : "0"}">Reveal AI Draft &rarr;</button>`;
       bar.classList.remove("hidden");
@@ -4109,20 +4215,20 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const okEv = !needsEv || st.verifiedEv.size >= 1;
     const okRat = Boolean(st.rationale.trim());
     const okKac = missingHigh.length === 0;
-    const needAlt = needsEv && isStrictProfile(meta);
-    const okAlt = !needAlt || st.altConsidered.trim().length >= 10;
+    const altLen = st.altConsidered.trim().length;
+    const okAlt = !needsEv || altLen === 0 || (altLen >= 10 && altLen <= 300);
     const canSave = okEv && okRat && okKac && okAlt && !ro;
 
     let statusHtml = `<div class="chk-row" role="status" aria-live="polite">`;
     if (ro && !isStatic) {
       statusHtml += `<span style="color:var(--warning); font-weight:600;">${esc(readOnlyFooterCopy())}</span>`;
     } else {
-      if (needsEv) statusHtml += `<span class="chk-item ${okEv ? "done" : ""}">${okEv ? "\u2713" : "\u25cb"} 1+ source (${st.verifiedEv.size})</span>`;
+      if (needsEv) statusHtml += `<button type="button" class="chk-btn chk-item ${okEv ? "done" : ""}" data-action="jump-chk" data-chk="ev">${okEv ? "\u2713" : "\u25cb"} 1+ source (${st.verifiedEv.size})</button>`;
       if (highKacs.length && st.decision === "endorse" && isStrictProfile(meta)) {
-        statusHtml += `<span class="chk-item ${okKac ? "done" : ""}">${okKac ? "\u2713" : "\u25cb"} High-risk KAC (${highKacs.length - missingHigh.length}/${highKacs.length})</span>`;
+        statusHtml += `<button type="button" class="chk-btn chk-item ${okKac ? "done" : ""}" data-action="jump-chk" data-chk="kac">${okKac ? "\u2713" : "\u25cb"} High-risk KAC (${highKacs.length - missingHigh.length}/${highKacs.length})</button>`;
       }
-      if (needAlt) statusHtml += `<span class="chk-item ${okAlt ? "done" : ""}">${okAlt ? "\u2713" : "\u25cb"} Alternative (10+)</span>`;
-      statusHtml += `<span class="chk-item ${okRat ? "done" : ""}">${okRat ? "\u2713" : "\u25cb"} Rationale</span>`;
+      if (needsEv && altLen > 0 && !okAlt) statusHtml += `<button type="button" class="chk-btn chk-item" data-action="jump-chk" data-chk="alt">\u25cb Competing note (${altLen}/10+ or clear)</button>`;
+      statusHtml += `<button type="button" class="chk-btn chk-item ${okRat ? "done" : ""}" data-action="jump-chk" data-chk="rat">${okRat ? "\u2713" : "\u25cb"} Rationale</button>`;
     }
     statusHtml += `</div>`;
 
@@ -4313,7 +4419,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           <span class="pill ${st.verifiedEv.size >= 1 ? "ok" : ""}" id="evCountPill" role="status" aria-live="polite">${st.verifiedEv.size} of ${evList.length} checked</span>
         </div>
         <div class="muted small" style="margin-bottom:10px;">Check off at least one item you inspected (open <em>Saved copy</em> or <em>Source</em> to verify).</div>
-        ${renderEvidenceItems(evList, st, true, false, 5)}
+        ${renderEvidenceItems(evList, st, true, false, 5, shouldShowEvidenceChecks(meta, st, true, false, isReadOnlyLive()))}
       </div>`;
 
       // Optional deep-dive drawers grouped cleanly (collapsed by default)
@@ -4341,7 +4447,6 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       }
 
       // STEP 3: Independent Call
-      const needAlt = isStrictProfile(meta);
       const altLen = st.altConsidered.trim().length;
       const optsInfo = getBlindOptions(rec, meta);
       const rateTargetText = st.blindChoiceLabel
@@ -4403,8 +4508,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         </div>`;
       }
       html += `<div class="field" style="margin-top:10px;">
-          <div class="between"><label for="blindAltInput">Main alternative you weighed ${needAlt ? "*" : "(optional)"}</label><span id="altCounter" class="muted small mono tabular">${altLen} / ${needAlt ? "10 min \u00b7 " : ""}300 max</span></div>
-          <textarea id="blindAltInput" rows="2" maxlength="300" data-input-action="field" data-field="altConsidered" placeholder="Briefly note the strongest competing option you considered">${esc(st.altConsidered)}</textarea>
+          <div class="between"><label for="blindAltInput">Competing explanation considered (optional)</label><span id="altCounter" class="muted small mono tabular">${altLen} / 300 max${altLen > 0 && altLen < 10 ? " (min 10 or clear)" : ""}</span></div>
+          <textarea id="blindAltInput" rows="2" maxlength="300" data-input-action="field" data-field="altConsidered" placeholder="e.g. Could be shared third-party tooling rather than the same actor (or leave blank)">${esc(st.altConsidered)}</textarea>
         </div>
       </div>`;
 
@@ -4526,18 +4631,15 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       html += `</div>`;
 
       // 1. Evidence & sources (collapsed by default; clicking [E#] opens and scrolls to item)
-      const evDerived = (meta.source_breakdown || {}).derived_count || 0;
-      const evBg = (meta.source_breakdown || {}).baseline_context_count || 0;
-      const evMetaBits = [
-        isConsumer ? `${evList.length} item${evList.length === 1 ? "" : "s"}` : `${st.verifiedEv.size} verified`,
-        evDerived ? `${evDerived} repost` : "",
-        evBg ? `${evBg} bg` : ""
-      ].filter(Boolean).join(" \u00b7 ");
+      const showEvChecks = shouldShowEvidenceChecks(meta, st, false, isConsumer, isReadOnlyLive());
+      const evDrawerHelper = showEvChecks
+        ? `<div class="muted small" style="margin-bottom:8px;">Tick sources you spot-checked to record them in this Endorse/Amend review.</div>`
+        : "";
       html += drawerHtml(
         "drawer-evidence",
         `Evidence & sources (${evList.length})`,
-        `<span class="muted small">${esc(evMetaBits)}</span>`,
-        `<div class="muted small" style="margin-bottom:8px;">${formatSourceSummary(meta, evList.length)}</div>` + renderEvidenceItems(evList, st, false, isConsumer, 0),
+        `<span id="evDrawerMeta" class="muted small">${esc(formatEvidenceDrawerMeta(evList, meta, st, isConsumer, showEvChecks))}</span>`,
+        `<div class="muted small" style="margin-bottom:${showEvChecks ? "4px" : "8px"};">${formatSourceSummary(meta, evList.length)}</div>` + evDrawerHelper + renderEvidenceItems(evList, st, false, isConsumer, 0, showEvChecks),
         false
       );
 
@@ -4635,14 +4737,93 @@ __ASHLAR_STATIC_BUNDLE_TAG__
             <div class="field" style="margin-top:8px;"><label for="amendStmtInput">Updated claim statement (optional)</label><input id="amendStmtInput" type="text" ${roLive ? "disabled" : ""} value="${esc(st.amendClaimStmt)}" data-input-action="field" data-field="amendClaimStmt" placeholder="(keep current)" /></div>
           </div>` : ""}
 
+          ${(!roLive && (st.decision === "endorse" || st.decision === "amend")) ? (() => {
+            const pivotalSet = new Set();
+            sats.forEach(a => {
+              if (a.technique === "ach" && a.sensitivity && Array.isArray(a.sensitivity.pivotal_evidence_refs)) {
+                a.sensitivity.pivotal_evidence_refs.forEach(r => pivotalSet.add(r));
+              }
+            });
+            const kacAssumps = kacArt ? (kacArt.assumptions || []) : [];
+            const upstreamAssumps = (rec.links || []).filter(lk => lk && lk.target_type === "assumption" && lk.target_id);
+            const highKacs = kacAssumps.filter(a => a.fragility === "high");
+            const strictHighReq = st.decision === "endorse" && isStrictProfile(meta) && highKacs.length > 0;
+            const highDone = highKacs.filter(a => st.reviewedKac.has(a.id)).length;
+            const totalKac = kacAssumps.length + upstreamAssumps.length;
+            const checkedKac = kacAssumps.filter(a => st.reviewedKac.has(a.id)).length +
+              upstreamAssumps.filter(u => st.reviewedKac.has(u.target_id)).length;
+            const evChips = evList.map(ev => {
+              const checked = st.verifiedEv.has(ev.id);
+              const isPiv = pivotalSet.has(ev.id);
+              const tipBits = [
+                ev.source_group || "",
+                ev.summary ? trunc(ev.summary, 140) : "",
+                isPiv ? "(ACH pivotal)" : "",
+                ev.verified_by_human ? "(previously verified)" : ""
+              ].filter(Boolean);
+              return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-ev-chip" data-ev="${esc(ev.id)}" data-pivotal="${isPiv ? "1" : "0"}" title="${esc(tipBits.join(" \u2014 "))}">${checked ? "\u2713 " : ""}${esc(ev.id)}${isPiv ? " \u2605" : ""}</button>`;
+            }).join("");
+            let kacPickerHtml = "";
+            if (totalKac > 0) {
+              const kacPillCls = strictHighReq ? (highDone === highKacs.length ? "ok" : "warn") : (checkedKac > 0 ? "ok" : "");
+              const kacPillTxt = strictHighReq ? `${highDone}/${highKacs.length} high-risk` : `${checkedKac}/${totalKac}`;
+              const kacChips = kacAssumps.map(a => {
+                const isHigh = a.fragility === "high";
+                const checked = st.reviewedKac.has(a.id);
+                const chipLabel = isHigh ? `${a.id} high` : a.id;
+                const tipBits = [a.fragility ? `${a.fragility} risk` : "", a.statement ? trunc(a.statement, 160) : ""].filter(Boolean);
+                return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""} ${isHigh ? "warn-req" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-kac-chip" data-kac="${esc(a.id)}" data-kac-label="${esc(chipLabel)}" title="${esc(tipBits.join(" \u2014 "))}">${checked ? "\u2713 " : ""}${esc(chipLabel)}</button>`;
+              }).join("") + upstreamAssumps.map(u => {
+                const checked = st.reviewedKac.has(u.target_id);
+                const tipBits = [u.relationship || "", u.note ? trunc(u.note, 140) : ""].filter(Boolean);
+                return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-kac-chip" data-kac="${esc(u.target_id)}" data-kac-label="${esc(u.target_id)}" title="${esc(tipBits.join(" \u2014 "))}">${checked ? "\u2713 " : ""}${esc(u.target_id)}</button>`;
+              }).join("");
+              kacPickerHtml = `<div id="weighInVerifyKac" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+                <div class="between" style="gap:6px;">
+                  <div class="row" style="gap:6px;">
+                    <span class="field-label">Key assumptions reviewed${strictHighReq ? " * (all high-risk required)" : " (optional)"}</span>
+                    <span id="weighInKacCount" class="pill ${kacPillCls}" style="font-size:11.5px;">${esc(kacPillTxt)}</span>
+                  </div>
+                  <button type="button" class="ghost small" style="padding:2px 6px; color:var(--primary-text);" data-action="open-drawer-jump" data-drawer="drawer-kac">Open assumptions &uarr;</button>
+                </div>
+                <div class="vpick-list">${kacChips}</div>
+              </div>`;
+            }
+            return `<div class="subbox" style="margin-bottom:12px;">
+              <div id="weighInVerifyEv">
+                <div class="between" style="gap:6px;">
+                  <div class="row" style="gap:6px;">
+                    <span class="field-label">Sources checked * (at least 1)</span>
+                    <span id="weighInEvCount" class="pill ${st.verifiedEv.size >= 1 ? "ok" : ""}" style="font-size:11.5px;">${st.verifiedEv.size}/${evList.length}</span>
+                  </div>
+                  <div class="row" style="gap:4px;">
+                    <button type="button" id="btnClearEvChecks" class="ghost small ${st.verifiedEv.size > 0 ? "" : "hidden"}" style="padding:2px 6px;" data-action="clear-ev-checks">Clear</button>
+                    <button type="button" class="ghost small" style="padding:2px 6px; color:var(--primary-text);" data-action="open-drawer-jump" data-drawer="drawer-evidence">Open full list &uarr;</button>
+                  </div>
+                </div>
+                <div class="vpick-list">${evChips}</div>
+                ${pivotalSet.size > 0 ? `<div class="muted small" style="margin-top:6px;">\u2605 = pivotal source (decisive in ACH \u2014 removing it flips or ties the top hypothesis; recommended to check)</div>` : ""}
+              </div>
+              ${kacPickerHtml}
+              <div class="muted small" style="margin-top:8px;">Selections stay synced with the Evidence and Key assumptions drawers and are saved to this review's audit trail.</div>
+            </div>`;
+          })() : ""}
+
           <div class="grid2">
             <div class="field"><label for="revIdInput">Reviewer ID</label><input id="revIdInput" type="text" class="mono" ${roLive ? "disabled" : ""} value="${esc(st.reviewer)}" data-input-action="field" data-field="reviewer" /></div>
-            <div class="field"><label for="revAltInput">Alternative to AI call weighed ${needAltStrict ? "* (min 10 chars)" : "(optional)"}</label><input id="revAltInput" type="text" ${roLive ? "disabled" : ""} value="${esc(st.altConsidered)}" data-input-action="field" data-field="altConsidered" placeholder="${needAltStrict ? "Strongest competing explanation considered" : "Optional note"}" /></div>
+            ${(st.decision === "endorse" || st.decision === "amend") ? (() => {
+              const revAltLen = st.altConsidered.trim().length;
+              return `<div class="field"><label for="revAltInput">Competing explanation considered (optional)</label><input id="revAltInput" type="text" maxlength="300" ${roLive ? "disabled" : ""} value="${esc(st.altConsidered)}" data-input-action="field" data-field="altConsidered" placeholder="e.g. Shared third-party tooling rather than same actor (leave blank to skip)" /><div id="revAltHint" class="muted small ${revAltLen > 0 && revAltLen < 10 ? "" : "hidden"}">Needs at least 10 chars or leave blank.</div></div>`;
+            })() : ""}
           </div>
-          <div class="field" style="margin-top:10px;">
-            <label for="revRatInput">Rationale *</label>
-            <textarea id="revRatInput" rows="2" ${roLive ? "disabled" : ""} data-input-action="field" data-field="rationale" placeholder="Brief note explaining your call">${esc(st.rationale)}</textarea>
-          </div>
+          ${(() => {
+            const rp = RATIONALE_PROMPT[st.decision] || RATIONALE_PROMPT.endorse;
+            return `<div class="field" style="margin-top:10px;">
+              <label for="revRatInput">${esc(rp.label)}</label>
+              <textarea id="revRatInput" rows="2" ${roLive ? "disabled" : ""} data-input-action="field" data-field="rationale" placeholder="${esc(rp.placeholder)}">${esc(st.rationale)}</textarea>
+              <div class="muted small">${esc(rp.hint)}</div>
+            </div>`;
+          })()}
           ${st.feedback ? `<div class="${st.feedback.kind === "err" ? "errbox" : "warnbox"}" role="${st.feedback.kind === "err" ? "alert" : "status"}">${esc(st.feedback.text)}</div>` : ""}
         </div>`;
 
@@ -4751,17 +4932,40 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   function toggleEv(evId, checkboxEl) {
     if (!activePayload) return;
     const meta = activePayload.meta;
+    const rec = activePayload.record;
     const st = getState(meta);
-    const checked = checkboxEl ? checkboxEl.checked : !st.verifiedEv.has(evId);
+    const checked = checkboxEl ? Boolean(checkboxEl.checked) : !st.verifiedEv.has(evId);
     if (checked) st.verifiedEv.add(evId); else st.verifiedEv.delete(evId);
+    const chkEl = document.getElementById(`ev-chk-${evId}`);
+    if (chkEl && chkEl !== checkboxEl) chkEl.checked = checked;
     const itemEl = document.getElementById(`ev-item-${evId}`);
     if (itemEl) itemEl.classList.toggle("checked", checked);
+    document.querySelectorAll('[data-action="toggle-ev-chip"]').forEach(btn => {
+      if (btn.dataset.ev !== evId) return;
+      btn.classList.toggle("checked", checked);
+      btn.setAttribute("aria-pressed", checked ? "true" : "false");
+      const piv = btn.dataset.pivotal === "1" ? " \u2605" : "";
+      btn.textContent = `${checked ? "\u2713 " : ""}${evId}${piv}`;
+    });
+    const evList = rec.evidence || [];
     const pill = document.getElementById("evCountPill");
     if (pill) {
-      const total = (activePayload.record.evidence || []).length;
-      pill.textContent = `${st.verifiedEv.size} of ${total} checked`;
+      pill.textContent = `${st.verifiedEv.size} of ${evList.length} checked`;
       pill.className = `pill ${st.verifiedEv.size >= 1 ? "ok" : ""}`;
     }
+    const evDrawerMeta = document.getElementById("evDrawerMeta");
+    if (evDrawerMeta) {
+      const isConsumer = st.view === "consumer";
+      const showEvChecks = shouldShowEvidenceChecks(meta, st, st.stage === 1, isConsumer, isReadOnlyLive());
+      evDrawerMeta.textContent = formatEvidenceDrawerMeta(evList, meta, st, isConsumer, showEvChecks);
+    }
+    const wiEvCount = document.getElementById("weighInEvCount");
+    if (wiEvCount) {
+      wiEvCount.textContent = `${st.verifiedEv.size}/${evList.length}`;
+      wiEvCount.className = `pill ${st.verifiedEv.size >= 1 ? "ok" : ""}`;
+    }
+    const clrBtn = document.getElementById("btnClearEvChecks");
+    if (clrBtn) clrBtn.classList.toggle("hidden", st.verifiedEv.size === 0);
     updateCliPreviewIfOpen(meta, st);
     updateStickyBar();
   }
@@ -4769,11 +4973,48 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   function toggleKac(kacId, checkboxEl) {
     if (!activePayload) return;
     const meta = activePayload.meta;
+    const rec = activePayload.record;
     const st = getState(meta);
-    const checked = checkboxEl ? checkboxEl.checked : !st.reviewedKac.has(kacId);
+    const checked = checkboxEl ? Boolean(checkboxEl.checked) : !st.reviewedKac.has(kacId);
     if (checked) st.reviewedKac.add(kacId); else st.reviewedKac.delete(kacId);
-    if (checkboxEl && checkboxEl.closest(".ev-item")) {
-      checkboxEl.closest(".ev-item").classList.toggle("checked", checked);
+    document.querySelectorAll("[data-kac-chk]").forEach(inp => {
+      if (inp.dataset.kacChk !== kacId) return;
+      if (inp !== checkboxEl) inp.checked = checked;
+      const rowEl = inp.closest(".ev-item");
+      if (rowEl) {
+        rowEl.classList.toggle("checked", checked);
+        if (inp.dataset.highRisk === "1") {
+          rowEl.style.borderColor = checked ? "" : "var(--warning)";
+        }
+      }
+    });
+    document.querySelectorAll('[data-action="toggle-kac-chip"]').forEach(btn => {
+      if (btn.dataset.kac !== kacId) return;
+      btn.classList.toggle("checked", checked);
+      btn.setAttribute("aria-pressed", checked ? "true" : "false");
+      const lbl = btn.dataset.kacLabel || kacId;
+      btn.textContent = `${checked ? "\u2713 " : ""}${lbl}`;
+    });
+    const kacArt = (rec.sat_artifacts || []).find(a => a.technique === "kac");
+    const assumps = kacArt ? (kacArt.assumptions || []) : [];
+    const upstreamAssumps = (rec.links || []).filter(lk => lk && lk.target_type === "assumption" && lk.target_id);
+    const kacDrawerMeta = document.getElementById("kacDrawerMeta");
+    if (kacDrawerMeta) {
+      const isBlind = st.view === "strict-blind" || st.view === "light-blind";
+      const isStrict = st.view === "strict-blind";
+      const showKacChecks = shouldShowKacChecks(meta, st, isBlind, isStrict, st.view === "consumer", isReadOnlyLive());
+      kacDrawerMeta.innerHTML = formatKacDrawerMeta(assumps, upstreamAssumps, st, showKacChecks);
+    }
+    const wiKacCount = document.getElementById("weighInKacCount");
+    if (wiKacCount) {
+      const highKacs = assumps.filter(a => a.fragility === "high");
+      const strictHighReq = st.decision === "endorse" && isStrictProfile(meta) && highKacs.length > 0;
+      const highDone = highKacs.filter(a => st.reviewedKac.has(a.id)).length;
+      const totalKac = assumps.length + upstreamAssumps.length;
+      const checkedKac = assumps.filter(a => st.reviewedKac.has(a.id)).length +
+        upstreamAssumps.filter(u => st.reviewedKac.has(u.target_id)).length;
+      wiKacCount.textContent = strictHighReq ? `${highDone}/${highKacs.length} high-risk` : `${checkedKac}/${totalKac}`;
+      wiKacCount.className = `pill ${strictHighReq ? (highDone === highKacs.length ? "ok" : "warn") : (checkedKac > 0 ? "ok" : "")}`;
     }
     updateCliPreviewIfOpen(meta, st);
     updateStickyBar();
@@ -4786,9 +5027,11 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     st[field] = val;
     if (field === "reviewer") persistReviewer(val);
     if (field === "altConsidered") {
-      const needAlt = isStrictProfile(meta);
+      const len = val.trim().length;
       const ctr = document.getElementById("altCounter");
-      if (ctr) ctr.textContent = `${val.trim().length} / ${needAlt ? "10 min \u00b7 " : ""}300 max`;
+      if (ctr) ctr.textContent = `${len} / 300 max${len > 0 && len < 10 ? " (min 10 or clear)" : ""}`;
+      const revAltHint = document.getElementById("revAltHint");
+      if (revAltHint) revAltHint.classList.toggle("hidden", !(len > 0 && len < 10));
     }
     updateCliPreviewIfOpen(meta, st);
     updateStickyBar();
@@ -5896,6 +6139,46 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (act === "reset-filters") { resetAllFilters(); return; }
     if (act === "select-asm") { selectAssessment(el.dataset.aid, Number(el.dataset.ver)); return; }
     if (act === "jump-ev") { jumpToEvidence(el.dataset.ev); return; }
+    if (act === "toggle-ev-chip") { toggleEv(el.dataset.ev, null); return; }
+    if (act === "toggle-kac-chip") { toggleKac(el.dataset.kac, null); return; }
+    if (act === "clear-ev-checks") {
+      if (!activePayload) return;
+      getState(activePayload.meta).verifiedEv.clear();
+      const y = window.scrollY;
+      renderWorkbench();
+      window.scrollTo({ top: y, behavior: "auto" });
+      return;
+    }
+    if (act === "open-drawer-jump") {
+      if (!activePayload) return;
+      const did = el.dataset.drawer;
+      const st = getState(activePayload.meta);
+      st.openDrawers.add(did);
+      st.openDrawers.delete(`closed:${did}`);
+      const drw = document.getElementById(did);
+      if (drw) {
+        drw.open = true;
+        drw.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      }
+      return;
+    }
+    if (act === "jump-chk") {
+      const k = el.dataset.chk;
+      const targetEl =
+        k === "ev" ? (document.getElementById("weighInVerifyEv") || document.getElementById("evCountPill")) :
+        k === "kac" ? document.getElementById("weighInVerifyKac") :
+        k === "alt" ? (document.getElementById("revAltInput") || document.getElementById("blindAltInput")) :
+        k === "rat" ? document.getElementById("revRatInput") :
+        k === "choice" ? (document.querySelector(".opt-list") || document.getElementById("blindFreeInput")) :
+        k === "rate" ? document.getElementById("blindPhiaSel") : null;
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+        if (["INPUT", "SELECT", "TEXTAREA"].includes(targetEl.tagName)) {
+          try { targetEl.focus({ preventScroll: true }); } catch (_) {}
+        }
+      }
+      return;
+    }
     if (act === "open-snap") { openSnapshot(el.dataset.ev, false); return; }
     if (act === "expand-ev") {
       if (!activePayload) return;
@@ -5934,7 +6217,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     }
     if (act === "submit-review") {
       if (el.getAttribute("aria-disabled") === "true") {
-        toast("Complete the required review checklist items (source, KAC if strict, alternative, rationale).", true);
+        toast("Complete the required review checklist items (source, high-risk KAC if strict, rationale).", true);
         return;
       }
       submitLiveReview();

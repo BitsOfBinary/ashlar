@@ -14,6 +14,7 @@ Analysts do not need to memorise schema fields or SAT names to start Ashlar. Ope
 | :--- | :--- | :--- | :--- |
 | `"Is APT41 still active?"` *(optionally with timeframe/consumer)* | New Assessment | `quality-of-info`, `chronology`, `kac`, `indicators-signposts` (plus `ach` if weighing active vs. dormant/spoofed) | `ai-candidate` (or `collection-gap` if evidence is missing) + `--blind` brief |
 | `"Are these indicators/artefacts one threat actor, or multiple ones?"` | New Assessment | `quality-of-info`, `cluster-diamond` (and `ach` if testing discrete attribution options) | `ai-candidate` (or `collection-gap` when evidence cannot separate options) + `--blind` brief |
+| `"Process this vendor blog / report pack against our requirements and assess every relevant angle"` | Source Intake / Multi-Question Fan-Out | Shared Phase 1 `quality-of-info` once; independent question-matched Phase 2–3 SATs per sibling assessment | 1–3 sibling `ai-candidate`/`collection-gap` records sharing `snapshots/src-...` + batch summary table |
 | `"Audit this vendor report or external enrichment dossier"` | Ingest External Dossier (Interop Mode) | `quality-of-info`, `kac` (plus question-matched SATs on decomposed neutral facts) | `ai-candidate` with raw dossier snapshotted and circularity flagged + `--blind` brief |
 | `"Challenge ASM-2026-002 with Devil's Advocacy"` | On-Demand Critique | Requested SAT only (`devils-advocacy`) | Linked critique (`relationship: "challenges"`) preserving the original record |
 
@@ -57,6 +58,15 @@ sequenceDiagram
 - **Contested lead or `ach.sensitivity.close_call: true`** → `cti-sat-devils-advocacy`
 - **Live tracking / fragile-assumption watch** → `cti-sat-indicators-signposts`
 - **Low-stakes triage (`decision_differential: low` or `none`)** → skip heavy SATs automatically
+
+### Multi-Question Fan-Out From Shared Sources
+
+A single vendor blog or advisory pack often answers **multiple unrelated decisions** at different confidence levels (for example, an uncertain `capability`/`attribution` question via ACH alongside a higher-confidence `exposure`/IR containment question or a `forecast` trend question). In **Source Intake / Multi-Question Fan-Out** mode:
+
+1. **Run Phase 1 once with source-keyed snapshots:** Extract one locked, hypothesis-neutral `evidence[]` set, run the Corroboration Check Gate and `quality-of-info` once, and store shared immutable snapshots under source-keyed names (`snapshots/src-<YYYY-MM>-<topic>-<publisher>.<ext>`) so sibling assessments reference the exact same files and SHA-256 hashes without duplicating bytes on disk.
+2. **Apply the split-vs-combine guardrail (anti-sprawl):** Map the source facts against `templates/requirements.md` (§1/§2/§4) and existing archive coverage (`query --source` / `query --requirement`). Split into separate sibling assessments (typically 1–3) **only** when candidates differ on `claim.type`/SAT geometry, decision-makers/`requirement_ids[]`, or materially different PHIA probability/confidence. Never average a low-confidence attribution call and a high-confidence containment call into one number; skip `decision_differential: "none"` items.
+3. **Confirm open-ended slates, then fan out Phase 2–3 independently:** Present the candidate slate for quick pruning when intake is open-ended (or proceed directly when questions are pre-specified). Execute Phase 2–3 in isolated contexts per question (parallel subagents when supported), stamping `decision_context.requirement_ids[]` and linking only genuine analytical dependencies (`depends_on` → `ASM-ID#A#`, `refines`, `supported_by`)—never treating a sibling `ai-candidate` conclusion as independent evidence.
+4. **Query and invalidate across siblings:** Use `query --dir <dir> --requirement <PIR>` (exact case-insensitive match via L0 `index.jsonl`) and `query --dir <dir> --source <substr|grp:...>` to retrieve every assessment tied to a requirement or source pack. If a source is later corrected or retracted, run `blast-radius --target "https://..."` (matches base URL and `#fragment` citations), `--target "snapshots/src-..."`, or `--target "grp:<group>"` to flag every active sibling `needs-review` in one atomic pass.
 
 ### Proactive Corroboration & Collection Permissions
 

@@ -512,7 +512,7 @@ class TestLifecycleAndCli(unittest.TestCase):
     def test_eval_tracks_single_source_tier23_count(self) -> None:
         ev_res = cti_assess.evaluate_assessments(EXAMPLES_DIR)
         # Counts active Tier 2/3 non-collection-gap single-source assessments (ASM-2026-002, 003, 005)
-        self.assertEqual(ev_res["single_source_tier23_count"], 3)
+        self.assertEqual(ev_res["single_source_tier23_count"], 4)
         by_id_ver = {f"{item['assessment_id']}@{item['path']}": item for item in ev_res["items"]}
         self.assertTrue(all("unique_source_count" in item for item in ev_res["items"]))
         self.assertEqual(by_id_ver["ASM-2026-002@unc6201-grimbolt-attribution.json"]["unique_source_count"], 1)
@@ -681,6 +681,120 @@ class TestLifecycleAndCli(unittest.TestCase):
                 t_rec = cti_assess.load_record(tp)
                 t_errs, _ = cti_assess.validate_record(t_rec, tp)
                 self.assertEqual(t_errs, [], (tp, t_errs))
+
+    def test_multi_assessment_shared_sources_pir_query_and_blast_radius(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            snaps = d / "snapshots"
+            snaps.mkdir()
+            raw_src = d / "inputs" / "vendor-a.md"
+            raw_src.parent.mkdir()
+            raw_src.write_text(
+                "# Vendor A Incident Report\nNeutral factual observation for shared snapshot tests.\n",
+                encoding="utf-8",
+            )
+            snap_out = snaps / "src-2026-12-vendor-a.md"
+            snap_meta = cti_assess.create_snapshot(raw_src, snap_out, base_dir=d)
+            self.assertEqual(snap_meta["snapshot_ref"], "snapshots/src-2026-12-vendor-a.md")
+
+            base = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "team-governed-resolved.json"))
+            for rv in base.get("reviews") or []:
+                rv.pop("audit_hash", None)
+            # Use valid non-fragment URLs or fragments on distinct sibling records sharing one snapshot
+            m1 = copy.deepcopy(base)
+            m1["assessment_id"] = "ASM-MULTI-1"
+            m1["tier"] = 3
+            m1["claim"]["type"] = "capability"
+            m1["decision_context"]["requirement_ids"] = ["PIR-01", "PIR-03"]
+            m1["evidence"][0]["source_ref"] = "https://vendor.example/blog/incident#part1"
+            m1["evidence"][0]["source_group"] = "vendor-a"
+            m1["evidence"][0]["snapshot_ref"] = snap_meta["snapshot_ref"]
+            m1["evidence"][0]["content_hash"] = snap_meta["content_hash"]
+            m1["evidence"][0]["captured_at"] = "2026-12-10T09:00:00Z"
+            m1["provenance"]["input_refs"] = [snap_meta["snapshot_ref"]]
+            m1["links"] = []
+
+            m2 = copy.deepcopy(base)
+            m2["assessment_id"] = "ASM-MULTI-2"
+            m2["tier"] = 2
+            m2["claim"]["type"] = "exposure"
+            m2["decision_context"]["requirement_ids"] = ["PIR-01"]
+            m2["evidence"][0]["source_ref"] = "https://vendor.example/blog/incident#part2"
+            m2["evidence"][0]["source_group"] = "vendor-a"
+            m2["evidence"][0]["snapshot_ref"] = snap_meta["snapshot_ref"]
+            m2["evidence"][0]["content_hash"] = snap_meta["content_hash"]
+            m2["evidence"][0]["captured_at"] = "2026-12-10T09:00:00Z"
+            m2["provenance"]["input_refs"] = [snap_meta["snapshot_ref"]]
+            m2["links"] = []
+
+            other = copy.deepcopy(base)
+            other["assessment_id"] = "ASM-OTHER-1"
+            other["decision_context"].pop("requirement_ids", None)
+            other["evidence"][0]["source_ref"] = "https://other.example/report"
+            other["evidence"][0]["source_group"] = "other-vendor"
+            other["provenance"]["input_refs"] = ["https://other.example/report"]
+            other["links"] = []
+
+            cti_assess.save_json(d / "m1.json", m1)
+            cti_assess.save_json(d / "m2.json", m2)
+            cti_assess.save_json(d / "other.json", other)
+
+            # L0 projection omits requirement_ids when absent and keeps overhead bounded when present
+            l0_other = cti_assess.build_l0_entry(other, d / "other.json", base_dir=d)
+            l0_m1 = cti_assess.build_l0_entry(m1, d / "m1.json", base_dir=d)
+            m1_no_req = copy.deepcopy(m1)
+            m1_no_req["decision_context"].pop("requirement_ids", None)
+            l0_m1_no_req = cti_assess.build_l0_entry(m1_no_req, d / "m1.json", base_dir=d)
+            self.assertNotIn("requirement_ids", l0_other)
+            self.assertEqual(l0_m1["requirement_ids"], ["PIR-01", "PIR-03"])
+            self.assertLessEqual(l0_m1["approx_tokens"] - l0_m1_no_req["approx_tokens"], 25)
+
+            # query_index --requirement exact case-insensitive match
+            q_p1 = cti_assess.query_index(d, requirement="pir-01", refresh=True)
+            self.assertEqual({i["assessment_id"] for i in q_p1["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            q_p3 = cti_assess.query_index(d, requirement="PIR-03")
+            self.assertEqual([i["assessment_id"] for i in q_p3["items"]], ["ASM-MULTI-1"])
+            self.assertEqual(cti_assess.query_index(d, requirement="PIR-0")["match_count"], 0)
+
+            # query_index --source matches URL substring, grp:<group>, and shared snapshot_ref
+            q_url = cti_assess.query_index(d, source="vendor.example/blog/incident")
+            self.assertEqual({i["assessment_id"] for i in q_url["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            q_grp = cti_assess.query_index(d, source="grp:vendor-a")
+            self.assertEqual({i["assessment_id"] for i in q_grp["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            q_snap = cti_assess.query_index(d, source="snapshots/src-2026-12-vendor-a.md")
+            self.assertEqual({i["assessment_id"] for i in q_snap["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            self.assertEqual(cti_assess.query_index(d, source="nonexistent-vendor")["match_count"], 0)
+
+            # CLI query flags work end-to-end
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc = cti_assess.main(
+                    ["query", "--dir", str(d), "--requirement", "PIR-03", "--source", "vendor.example"]
+                )
+            self.assertEqual(rc, 0)
+            cli_res = json.loads(out_buf.getvalue())
+            self.assertEqual([i["assessment_id"] for i in cli_res["items"]], ["ASM-MULTI-1"])
+
+            # eval validates all 3 records and recognizes shared snapshot with zero orphans
+            ev_res = cti_assess.evaluate_assessments(d)
+            self.assertEqual(ev_res["valid_count"], 3, ev_res)
+            self.assertEqual(ev_res["orphaned_snapshots_count"], 0, ev_res)
+            for item in ev_res["items"]:
+                self.assertEqual(item["error_count"], 0, item)
+
+            # blast-radius on base URL matches #fragment siblings without hitting ASM-OTHER-1
+            br_url = cti_assess.compute_blast_radius(d, "https://vendor.example/blog/incident")
+            self.assertEqual(sorted(br_url["impacted_ids"]), ["ASM-MULTI-1", "ASM-MULTI-2"])
+            self.assertNotIn("ASM-OTHER-1", br_url["impacted_ids"])
+
+            # blast-radius on shared snapshot atomically flags both active siblings
+            br_snap = cti_assess.compute_blast_radius(
+                d, "snapshots/src-2026-12-vendor-a.md", flag_needs_review=True
+            )
+            self.assertEqual(sorted(br_snap["flagged_needs_review"]), ["ASM-MULTI-1", "ASM-MULTI-2"])
+            self.assertEqual(cti_assess.load_record(d / "m1.json")["status"], "needs-review")
+            self.assertEqual(cti_assess.load_record(d / "m2.json")["status"], "needs-review")
+            self.assertEqual(cti_assess.load_record(d / "other.json")["status"], "endorsed")
 
 
 if __name__ == "__main__":

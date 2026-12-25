@@ -10,6 +10,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -250,7 +251,7 @@ class TestLiveLifecycleMutations(_ServerTestBase):
             code_ws, _, raw_ws = _http_request(url, "GET", "/api/workspace")
             self.assertEqual(code_ws, 200)
             ws = json.loads(raw_ws.decode("utf-8"))
-            self.assertEqual(len(ws["items"]), 7)
+            self.assertEqual(len(ws["items"]), 8)
             node_ids = {n["id"] for n in ws["graph"]["nodes"]}
             self.assertIn("ASM-2026-002#A3", node_ids)
             self.assertIn("grp:GTIG", node_ids)
@@ -421,7 +422,7 @@ class TestExportHtml(unittest.TestCase):
             out_with_snap = Path(td) / "with-snap.html"
 
             _, stats_no = ashlar_web.export_workspace_html(EXAMPLES_DIR, out_no_snap, include_snapshots=False)
-            self.assertEqual(stats_no["count"], 7)
+            self.assertEqual(stats_no["count"], 8)
             self.assertEqual(stats_no["snapshot_count"], 0)
             html_no = out_no_snap.read_text(encoding="utf-8")
             m = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_no, re.S)
@@ -466,6 +467,605 @@ class TestExportHtml(unittest.TestCase):
                     cti_assess.main(["serve", "--help"])
             self.assertEqual(cm.exception.code, 0)
             self.assertIn("--allow-writes", help_buf.getvalue())
+
+
+class TestModelProvenanceWorkbench(_ServerTestBase):
+    def test_strict_blind_hides_model_provenance_and_other_views_show_it(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            p = work / "prov.json"
+            rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+            rec["provenance"]["model"] = "anthropic/claude-opus-4-6"
+            rec["provenance"]["reasoning_effort"] = "high"
+            rec["provenance"]["model_source"] = "runtime"
+            rec["provenance"]["execution_mode"] = "isolated-subagents"
+            cti_assess.save_json(p, rec)
+
+            _, url, _ = self._start_server(work)
+
+            # strict-blind strips all 4 from JSON record and rendered markdown
+            c_s, _, raw_s = _http_request(url, "GET", "/api/assessments/ASM-2026-006?view=strict-blind")
+            self.assertEqual(c_s, 200)
+            ps = json.loads(raw_s.decode("utf-8"))
+            for field in ("model", "reasoning_effort", "model_source", "execution_mode"):
+                self.assertNotIn(field, ps["record"]["provenance"])
+            for token in ("anthropic/claude-opus-4-6", "reasoning_effort=", "model_source=", "execution_mode="):
+                self.assertNotIn(token, ps["markdown"])
+
+            # light-blind, full, and consumer preserve all 4
+            for vname in ("light-blind", "full", "consumer"):
+                c_v, _, raw_v = _http_request(url, "GET", f"/api/assessments/ASM-2026-006?view={vname}")
+                self.assertEqual(c_v, 200)
+                pv = json.loads(raw_v.decode("utf-8"))
+                self.assertEqual(pv["record"]["provenance"]["model"], "anthropic/claude-opus-4-6")
+                self.assertEqual(pv["record"]["provenance"]["reasoning_effort"], "high")
+                self.assertEqual(pv["record"]["provenance"]["model_source"], "runtime")
+                self.assertEqual(pv["record"]["provenance"]["execution_mode"], "isolated-subagents")
+                for token in ("anthropic/claude-opus-4-6", "reasoning_effort=", "model_source=", "execution_mode="):
+                    self.assertIn(token, pv["markdown"])
+
+    def test_stamp_provenance_and_supersede_options_and_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            shutil.copy2(EXAMPLES_DIR / "clickfix-lure-triage.json", work / "clickfix-lure-triage.json")
+            snap_dir = work / "snapshots"
+            snap_dir.mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", snap_dir / "ASM-2026-006-E1.json")
+
+            _, url, ctx = self._start_server(work)
+            hdr = {"X-Ashlar-Token": ctx["csrf_token"]}
+
+            # Missing CSRF -> 403
+            c_nocsrf, _, _ = _http_request(
+                url, "POST", "/api/assessments/ASM-2026-006/stamp-provenance", body={"model": "x/y"}
+            )
+            self.assertEqual(c_nocsrf, 403)
+
+            # Read-only server -> 403
+            _, ro_url, ro_ctx = self._start_server(work, read_only=True)
+            c_ro, _, _ = _http_request(
+                ro_url,
+                "POST",
+                "/api/assessments/ASM-2026-006/stamp-provenance",
+                body={"model": "x/y"},
+                headers={"X-Ashlar-Token": ro_ctx["csrf_token"]},
+            )
+            self.assertEqual(c_ro, 403)
+
+            # Optimistic lock mismatch -> 409
+            c_409, _, _ = _http_request(
+                url,
+                "POST",
+                "/api/assessments/ASM-2026-006/stamp-provenance",
+                body={"model": "google/gemini-2.5-pro", "if_updated_at": "1999-01-01T00:00:00Z"},
+                headers=hdr,
+            )
+            self.assertEqual(c_409, 409)
+
+            # Valid stamp normalizes xhigh -> max, infers user-declared, refreshes index.jsonl
+            c_ok, _, raw_ok = _http_request(
+                url,
+                "POST",
+                "/api/assessments/ASM-2026-006/stamp-provenance",
+                body={
+                    "model": "google/gemini-2.5-pro",
+                    "reasoning_effort": "xhigh",
+                    "execution_mode": "single-context",
+                },
+                headers=hdr,
+            )
+            self.assertEqual(c_ok, 200, raw_ok.decode("utf-8"))
+            res_ok = json.loads(raw_ok.decode("utf-8"))
+            self.assertTrue(res_ok["summary"]["saved"])
+            self.assertEqual(res_ok["summary"]["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(res_ok["summary"]["provenance"]["reasoning_effort"], "max")
+            self.assertEqual(res_ok["summary"]["provenance"]["model_source"], "user-declared")
+            self.assertEqual(res_ok["summary"]["provenance"]["execution_mode"], "single-context")
+            self.assertTrue(any("xhigh" in w and "max" in w for w in res_ok["warnings"]), res_ok["warnings"])
+
+            # GET /api/workspace L0 entry includes stamped model fields
+            c_ws, _, raw_ws = _http_request(url, "GET", "/api/workspace")
+            self.assertEqual(c_ws, 200)
+            ws_item = next(i for i in json.loads(raw_ws.decode("utf-8"))["items"] if i["assessment_id"] == "ASM-2026-006")
+            self.assertEqual(ws_item["model"], "google/gemini-2.5-pro")
+            self.assertEqual(ws_item["reasoning_effort"], "max")
+            self.assertEqual(ws_item["execution_mode"], "single-context")
+
+            # clear_model resets model, reasoning_effort, model_source to None
+            c_clr, _, raw_clr = _http_request(
+                url,
+                "POST",
+                "/api/assessments/ASM-2026-006/stamp-provenance",
+                body={"clear_model": True},
+                headers=hdr,
+            )
+            self.assertEqual(c_clr, 200, raw_clr.decode("utf-8"))
+            clr_prov = json.loads(raw_clr.decode("utf-8"))["summary"]["provenance"]
+            self.assertIsNone(clr_prov["model"])
+            self.assertIsNone(clr_prov["reasoning_effort"])
+            self.assertIsNone(clr_prov["model_source"])
+
+            # Re-stamp before testing supersede options across 3 copies
+            def _make_sup_dir(sub: str) -> tuple[Path, str, dict[str, str]]:
+                sd = work / sub
+                sd.mkdir()
+                rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+                rec["provenance"]["model"] = "anthropic/claude-opus-4-6"
+                rec["provenance"]["reasoning_effort"] = "high"
+                rec["provenance"]["model_source"] = "runtime"
+                rec["provenance"]["execution_mode"] = "isolated-subagents"
+                cti_assess.save_json(sd / "clickfix-lure-triage.json", rec)
+                (sd / "snapshots").mkdir()
+                shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", sd / "snapshots" / "ASM-2026-006-E1.json")
+                _, su, sc = self._start_server(sd)
+                return sd, su, {"X-Ashlar-Token": sc["csrf_token"]}
+
+            # 1) Default supersede clears model provenance on v2
+            sd1, su1, sh1 = _make_sup_dir("sup_clear")
+            c1, _, r1 = _http_request(
+                su1, "POST", "/api/assessments/ASM-2026-006/supersede",
+                body={"reviewer": "analyst:t", "rationale": "Default supersede clears provenance."},
+                headers=sh1,
+            )
+            self.assertEqual(c1, 200, r1.decode("utf-8"))
+            v2_1 = cti_assess.load_record(Path(json.loads(r1.decode("utf-8"))["summary"]["new_path"]))
+            for k in ("model", "reasoning_effort", "model_source", "execution_mode"):
+                self.assertIsNone(v2_1["provenance"][k])
+
+            # 2) keep_model_provenance=True preserves all 4 fields
+            sd2, su2, sh2 = _make_sup_dir("sup_keep")
+            c2, _, r2 = _http_request(
+                su2, "POST", "/api/assessments/ASM-2026-006/supersede",
+                body={"reviewer": "analyst:t", "rationale": "Keep provenance.", "keep_model_provenance": True},
+                headers=sh2,
+            )
+            self.assertEqual(c2, 200, r2.decode("utf-8"))
+            v2_2 = cti_assess.load_record(Path(json.loads(r2.decode("utf-8"))["summary"]["new_path"]))
+            self.assertEqual(v2_2["provenance"]["model"], "anthropic/claude-opus-4-6")
+            self.assertEqual(v2_2["provenance"]["reasoning_effort"], "high")
+            self.assertEqual(v2_2["provenance"]["model_source"], "runtime")
+            self.assertEqual(v2_2["provenance"]["execution_mode"], "isolated-subagents")
+
+            # 3) Explicit model/reasoning_effort overrides set them on v2
+            sd3, su3, sh3 = _make_sup_dir("sup_ovr")
+            c3, _, r3 = _http_request(
+                su3, "POST", "/api/assessments/ASM-2026-006/supersede",
+                body={
+                    "reviewer": "analyst:t",
+                    "rationale": "Override provenance.",
+                    "model": "google/gemini-2.5-pro",
+                    "reasoning_effort": "medium",
+                },
+                headers=sh3,
+            )
+            self.assertEqual(c3, 200, r3.decode("utf-8"))
+            v2_3 = cti_assess.load_record(Path(json.loads(r3.decode("utf-8"))["summary"]["new_path"]))
+            self.assertEqual(v2_3["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(v2_3["provenance"]["reasoning_effort"], "medium")
+            self.assertEqual(v2_3["provenance"]["model_source"], "user-declared")
+
+    def test_html_workbench_hooks_and_static_export_model_calibration(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            p = work / "clickfix-lure-triage.json"
+            rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+            rec["provenance"]["model"] = "anthropic/claude-opus-4-6"
+            rec["provenance"]["reasoning_effort"] = "high"
+            rec["provenance"]["model_source"] = "runtime"
+            rec["provenance"]["execution_mode"] = "isolated-subagents"
+            rec["status"] = "endorsed"
+            rec["judgment"]["effective_judgment"]["set_by"] = "human-endorsed"
+            rec["reviews"] = [
+                {
+                    "review_id": "REV-001",
+                    "reviewer": "analyst:tester",
+                    "reviewed_at": "2026-01-01T00:00:00Z",
+                    "decision": "endorse",
+                    "rationale": "Confirmed triage.",
+                    "verification": {
+                        "verified_evidence_refs": ["E1"],
+                        "reviewed_assumption_ids": [],
+                        "unanchored_review": True,
+                        "blind_mode": "light",
+                    },
+                }
+            ]
+            rec["judgment"]["calibration"] = {
+                "outcome": "confirmed",
+                "resolved_at": "2026-01-02T00:00:00Z",
+                "resolved_by": "analyst:tester",
+                "resolution_note": "Observed in the wild.",
+            }
+            cti_assess.save_json(p, rec)
+            (work / "snapshots").mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", work / "snapshots" / "ASM-2026-006-E1.json")
+
+            _, url, _ = self._start_server(work)
+            code, _, raw = _http_request(url, "GET", "/")
+            self.assertEqual(code, 200)
+            html = raw.decode("utf-8")
+            for needle in ("tabModels", "viewModels", "renderModelsView", "drawer-provenance", "fModel", "fEffort", "stamp-provenance"):
+                self.assertIn(needle, html)
+
+            out_html = work / "bundle.html"
+            ashlar_web.export_workspace_html(work, out_html)
+            exported = out_html.read_text(encoding="utf-8")
+            m = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', exported, re.S)
+            self.assertIsNotNone(m)
+            bundle = json.loads(m.group(1))
+            ws_item = bundle["workspace"]["items"][0]
+            self.assertEqual(ws_item["model"], "anthropic/claude-opus-4-6")
+            self.assertEqual(ws_item["reasoning_effort"], "high")
+            self.assertEqual(ws_item["execution_mode"], "isolated-subagents")
+            cal = bundle["workspace"]["calibration"]
+            self.assertIn("anthropic/claude-opus-4-6@high", cal["by_model"])
+            self.assertIn("anthropic/claude-opus-4-6@high", cal["process_audit"]["by_model"])
+
+
+class TestSecurityHardeningAndCsp(_ServerTestBase):
+    def test_live_nonce_csp_headers_and_zero_inline_handlers(self) -> None:
+        _, url, _ = self._start_server(EXAMPLES_DIR)
+        code, hdrs, raw = _http_request(url, "GET", "/")
+        self.assertEqual(code, 200)
+        csp = hdrs.get("Content-Security-Policy", "")
+        self.assertIn("script-src 'nonce-", csp)
+        self.assertNotIn("script-src 'unsafe-inline'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertIn("object-src 'none'", csp)
+        self.assertIn("base-uri 'none'", csp)
+        self.assertEqual(hdrs.get("X-Frame-Options"), "DENY")
+        self.assertEqual(hdrs.get("Referrer-Policy"), "no-referrer")
+        self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
+
+        html = raw.decode("utf-8")
+        # Zero inline HTML event handler attributes (only JS property assignments like cpBtn.onclick = ...)
+        inline_attr_hits = re.findall(r"<[^>]*\s+on(?:click|change|input|toggle|keydown)\s*=", html, re.I)
+        self.assertEqual(inline_attr_hits, [], f"Unexpected inline event handlers: {inline_attr_hits}")
+
+    def test_host_origin_sec_fetch_and_non_loopback_guards(self) -> None:
+        _, url, ctx = self._start_server(EXAMPLES_DIR)
+        # Untrusted Host (DNS rebinding) -> 421
+        c_host, _, _ = _http_request(url, "GET", "/api/workspace", headers={"Host": "attacker.example:8765"})
+        self.assertEqual(c_host, 421)
+
+        # Cross-origin Origin -> 403
+        c_org, _, _ = _http_request(url, "GET", "/api/workspace", headers={"Origin": "https://evil.example"})
+        self.assertEqual(c_org, 403)
+
+        # Cross-site Sec-Fetch-Site -> 403
+        c_sfs, _, _ = _http_request(url, "GET", "/api/workspace", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(c_sfs, 403)
+
+        # Non-loopback host refused without explicit override
+        with self.assertRaises(ValueError):
+            ashlar_web.create_server(EXAMPLES_DIR, host="0.0.0.0", port=0)
+
+        # Chunked POST rejected
+        host_port = url.split("://", 1)[1]
+        host, port_s = host_port.rsplit(":", 1)
+        conn = http.client.HTTPConnection(host, int(port_s), timeout=10)
+        try:
+            conn.request(
+                "POST",
+                "/api/ach/preview",
+                body=b"0\r\n\r\n",
+                headers={"X-Ashlar-Token": ctx["csrf_token"], "Transfer-Encoding": "chunked"},
+            )
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 400)
+        finally:
+            conn.close()
+
+    def test_stix_content_disposition_ach_bounds_bool_version_and_reserved_name(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            shutil.copy2(EXAMPLES_DIR / "clickfix-lure-triage.json", work / "clickfix-lure-triage.json")
+            (work / "snapshots").mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", work / "snapshots" / "ASM-2026-006-E1.json")
+
+            # Hostile assessment_id should be sanitized in Content-Disposition
+            evil_rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+            evil_id = 'ASM-EVIL";foo=bar'
+            evil_rec["assessment_id"] = evil_id
+            cti_assess.save_json(work / "evil.json", evil_rec)
+
+            _, url, ctx = self._start_server(work)
+            hdr = {"X-Ashlar-Token": ctx["csrf_token"]}
+            enc = "ASM-EVIL%22%3Bfoo%3Dbar"
+            c_stix, s_hdrs, _ = _http_request(url, "GET", f"/api/assessments/{enc}/stix")
+            self.assertEqual(c_stix, 200)
+            cd = s_hdrs.get("Content-Disposition", "")
+            self.assertNotIn("foo=bar", cd)
+            self.assertIn('filename="ASM-EVIL_foo_bar-v1.stix.json"', cd)
+
+            # ACH preview bounds enforced
+            c_big, _, _ = _http_request(
+                url,
+                "POST",
+                "/api/ach/preview",
+                body={"hypotheses": [{"id": f"H{i}", "label": "x"} for i in range(15)], "rows": []},
+                headers=hdr,
+            )
+            self.assertEqual(c_big, 400)
+
+            c_bad, _, _ = _http_request(
+                url,
+                "POST",
+                "/api/ach/preview",
+                body={"hypotheses": ["not-a-dict"], "rows": []},
+                headers=hdr,
+            )
+            self.assertEqual(c_bad, 400)
+
+            # Boolean version rejected
+            c_bool, _, _ = _http_request(
+                url,
+                "POST",
+                "/api/assessments/ASM-2026-006/start-review",
+                body={"version": True},
+                headers=hdr,
+            )
+            self.assertEqual(c_bool, 400)
+
+            # Windows reserved filename rejected on supersede
+            c_win, _, _ = _http_request(
+                url,
+                "POST",
+                "/api/assessments/ASM-2026-006/supersede",
+                body={"reviewer": "analyst:t", "rationale": "Test reserved name.", "out_filename": "CON.json"},
+                headers=hdr,
+            )
+            self.assertEqual(c_win, 400)
+
+            # _safe_json_for_script escapes U+2028 and U+2029
+            escaped = ashlar_web._safe_json_for_script({"s": "a\u2028b\u2029c"})
+            self.assertNotIn("\u2028", escaped)
+            self.assertNotIn("\u2029", escaped)
+            self.assertIn("\\u2028", escaped)
+            self.assertIn("\\u2029", escaped)
+
+    def test_snapshot_hash_mismatch_fails_closed_and_excluded_from_export(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+            snap_dir = work / "snapshots"
+            snap_dir.mkdir()
+            snap_file = snap_dir / "ASM-2026-006-E1.json"
+            snap_file.write_text('{"tampered": true}\n', encoding="utf-8")
+            cti_assess.save_json(work / "clickfix-lure-triage.json", rec)
+
+            _, url, _ = self._start_server(work)
+            c_fail, _, raw_fail = _http_request(url, "GET", "/api/assessments/ASM-2026-006/snapshot/E1")
+            self.assertEqual(c_fail, 409)
+            snap_fail = json.loads(raw_fail.decode("utf-8"))
+            self.assertFalse(snap_fail["verified"])
+            self.assertTrue(snap_fail["requires_override"])
+            self.assertIsNone(snap_fail["content"])
+            self.assertTrue(snap_fail["untrusted_notice"])
+
+            # Explicit allow_unverified=true returns content
+            c_ovr, _, raw_ovr = _http_request(
+                url, "GET", "/api/assessments/ASM-2026-006/snapshot/E1?allow_unverified=true"
+            )
+            self.assertEqual(c_ovr, 200)
+            self.assertIn("tampered", json.loads(raw_ovr.decode("utf-8"))["content"])
+
+            # Export skips tampered snapshot and reports skipped_snapshots
+            out_html = work / "out.html"
+            _, stats = ashlar_web.export_workspace_html(work, out_html, include_snapshots=True)
+            self.assertEqual(stats["snapshot_count"], 0)
+            self.assertEqual(stats["skipped_snapshots"], 1)
+
+
+class TestBlindParityAndScopedExports(_ServerTestBase):
+    def test_blind_strips_claim_title_and_emits_path_map_only_in_full(self) -> None:
+        p = EXAMPLES_DIR / "clickfix-lure-triage.json"
+        rec = cti_assess.load_record(p)
+        self.assertIn("title", rec["claim"])
+
+        out_strict = ashlar_web.build_ui_assessment_payload(rec, p, view="strict-blind", base_dir=EXAMPLES_DIR)
+        out_light = ashlar_web.build_ui_assessment_payload(rec, p, view="light-blind", base_dir=EXAMPLES_DIR)
+        out_full = ashlar_web.build_ui_assessment_payload(rec, p, view="full", base_dir=EXAMPLES_DIR)
+
+        self.assertNotIn("title", out_strict["record"]["claim"])
+        self.assertNotIn("title", out_light["record"]["claim"])
+        self.assertIsNone(out_strict["meta"]["blind_path_map"])
+        self.assertIsNone(out_light["meta"]["blind_path_map"])
+        self.assertIsNotNone(out_full["meta"]["blind_path_map"])
+        self.assertIn(out_full["meta"]["blind_path_map"]["leading_index"], (0, 1))
+
+    def test_export_meta_csp_tlp_banner_and_scoped_views(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+            rec["evidence"][0]["tlp"] = "TLP:AMBER"
+            cti_assess.save_json(work / "active.json", rec)
+
+            rec_old = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "promptlock-circularity-audit.json"))
+            rec_old["evidence"][0]["tlp"] = "TLP:RED"
+            rec_old["status"] = "superseded"
+            cti_assess.save_json(work / "old.json", rec_old)
+
+            # active_only should exclude TLP:RED from superseded record
+            html_act, stats_act = ashlar_web.export_workspace_html(work, active_only=True)
+            self.assertIn("TLP:AMBER", stats_act["tlp_warning"])
+            self.assertNotIn("TLP:RED", stats_act["tlp_warning"])
+            self.assertIn('<meta http-equiv="Content-Security-Policy"', html_act)
+            self.assertIn("connect-src 'none'", html_act)
+            m_boot = re.search(r"window\.__ASHLAR_BOOT__\s*=\s*(\{.*?\});", html_act, re.S)
+            self.assertIsNotNone(m_boot)
+            boot = json.loads(m_boot.group(1))
+            self.assertIn("TLP:AMBER", boot["tlp_warning"])
+
+            # --consumer-only bundles only consumer view
+            html_con, stats_con = ashlar_web.export_workspace_html(work, active_only=True, views=("consumer",))
+            self.assertEqual(stats_con["views"], ["consumer"])
+            m_con = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_con, re.S)
+            b_con = json.loads(m_con.group(1))
+            self.assertEqual(list(b_con["records"]["ASM-2026-006@v1"]["views"].keys()), ["consumer"])
+
+            # --blind-only bundles only blind views and scrubs unmasked L0/graph/calibration
+            html_bl, stats_bl = ashlar_web.export_workspace_html(work, active_only=True, views=("strict-blind", "light-blind"))
+            self.assertEqual(set(stats_bl["views"]), {"strict-blind", "light-blind"})
+            m_bl = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_bl, re.S)
+            b_bl = json.loads(m_bl.group(1))
+            self.assertNotIn("full", b_bl["records"]["ASM-2026-006@v1"]["views"])
+            self.assertNotIn("claim_statement", b_bl["workspace"]["items"][0])
+            self.assertEqual(b_bl["workspace"]["graph"]["nodes"], [])
+            self.assertEqual(b_bl["workspace"]["calibration"], {})
+
+    def test_workspace_returns_calibration_active(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            shutil.copytree(EXAMPLES_DIR, work, dirs_exist_ok=True)
+            rec = copy.deepcopy(cti_assess.load_record(work / "clickfix-lure-triage.json"))
+            rec["status"] = "rejected"
+            rec["provenance"]["model"] = "test/rej-model"
+            rec["reviews"] = [
+                {
+                    "review_id": "REV-001",
+                    "reviewer": "analyst:tester",
+                    "reviewed_at": "2026-01-01T00:00:00Z",
+                    "decision": "reject",
+                    "rationale": "Rejected for active-only scope test.",
+                }
+            ]
+            cti_assess.save_json(work / "clickfix-lure-triage.json", rec)
+
+            _, url, _ = self._start_server(work)
+            code, _, raw = _http_request(url, "GET", "/api/workspace")
+            self.assertEqual(code, 200)
+            ws = json.loads(raw.decode("utf-8"))
+            self.assertEqual(ws["calibration"]["process_audit"]["decisions"]["rejected"], 1)
+            self.assertEqual(ws["calibration_active"]["process_audit"]["decisions"]["rejected"], 0)
+
+    def test_blast_radius_supports_source_group_hubs(self) -> None:
+        _, url, _ = self._start_server(EXAMPLES_DIR)
+        code, _, raw = _http_request(url, "GET", "/api/blast-radius?target=grp:GTIG")
+        self.assertEqual(code, 200)
+        res = json.loads(raw.decode("utf-8"))
+        self.assertEqual(res["impacted_ids"], ["ASM-2026-002", "ASM-2026-003", "ASM-2026-004", "ASM-2026-007"])
+        self.assertEqual(res["impacted_count"], 4)
+        self.assertTrue(any("-> grp:GTIG" in r for r in res["direct"]["ASM-2026-002"]))
+
+    def test_workspace_exposes_and_renders_requirement_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+            rec["decision_context"]["requirement_ids"] = ["PIR-01", "PIR-03"]
+            cti_assess.save_json(work / "clickfix-lure-triage.json", rec)
+
+            _, url, _ = self._start_server(work)
+            code, _, raw = _http_request(url, "GET", "/api/workspace")
+            self.assertEqual(code, 200)
+            ws = json.loads(raw.decode("utf-8"))
+            self.assertEqual(ws["items"][0]["requirement_ids"], ["PIR-01", "PIR-03"])
+
+            html = ashlar_web._render_spa_html(
+                {"mode": "static", "read_only": True, "allowed_views": ["full"], "default_view": "full", "csrf_token": ""}
+            )
+            self.assertIn("i.requirement_ids", html)
+            self.assertIn("PIRs:", html)
+
+
+class TestClientJsContracts(unittest.TestCase):
+    def test_extracted_js_syntax_and_core_helpers(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not installed")
+
+        html = ashlar_web._render_spa_html(
+            {"mode": "static", "read_only": True, "allowed_views": ["full"], "default_view": "full", "csrf_token": ""}
+        )
+        scripts = [
+            m.group(2)
+            for m in re.finditer(r"<script([^>]*)>(.*?)</script>", html, re.S)
+            if "application/json" not in m.group(1)
+        ]
+        self.assertGreaterEqual(len(scripts), 2)
+        main_js = scripts[-1]
+
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+            tf.write(main_js)
+            js_path = Path(tf.name)
+        try:
+            chk = subprocess.run([node, "--check", str(js_path)], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+        finally:
+            js_path.unlink(missing_ok=True)
+
+        # Unit-test quoteArg, parseTargetToken, localBlast, and computeBlindAgreement inside Node
+        harness = r"""
+const assert = require('assert');
+function trunc(v, m) { const s = String(v ?? ''); return s.length > m ? s.slice(0, m - 1) + '…' : s; }
+function plainPhia(id) { return id || 'Not assigned'; }
+"""
+        for fname in ("quoteArg", "parseTargetToken", "localBlast", "computeBlindAgreement"):
+            m_fn = re.search(rf"(function {fname}\([\s\S]*?\n  \}})", main_js)
+            self.assertIsNotNone(m_fn, f"Could not extract {fname}")
+            harness += "\n" + m_fn.group(1) + "\n"
+
+        harness += r"""
+// 1) Shell quoting preserves $, `, quotes, newlines safely
+assert.strictEqual(quoteArg("it's $HOME `id`\nnext", "posix"), "'it'\\''s $HOME `id` next'");
+assert.strictEqual(quoteArg("it's $env:X\nnext", "powershell"), "'it''s $env:X next'");
+
+// 2) localBlast handles unversioned assessment IDs, transitive hops, and grp:* source hubs
+const workspace = {
+  graph: {
+    nodes: [
+      { id: "grp:GTIG", kind: "source_group" },
+      { id: "ASM-1@v1", kind: "assessment", assessment_id: "ASM-1", version: 1, is_active: true },
+      { id: "ASM-1#A1", kind: "assumption", assessment_id: "ASM-1", is_active: true },
+      { id: "ASM-2@v1", kind: "assessment", assessment_id: "ASM-2", version: 1, is_active: true },
+      { id: "ASM-3@v1", kind: "assessment", assessment_id: "ASM-3", version: 1, is_active: true },
+      { id: "ASM-4@v1", kind: "assessment", assessment_id: "ASM-4", version: 1, is_active: false },
+    ],
+    edges: [
+      { source: "grp:GTIG", target: "ASM-1@v1", rel: "source_group" },
+      { source: "grp:GTIG", target: "ASM-4@v1", rel: "source_group" },
+      { source: "ASM-1@v1", target: "ASM-1#A1", rel: "has_assumption" },
+      { source: "ASM-1@v1", target: "ASM-2@v1", rel: "depends_on" },
+      { source: "ASM-1#A1", target: "ASM-2@v1", rel: "depends_on" },
+      { source: "ASM-2@v1", target: "ASM-3@v1", rel: "supported_by" },
+      { source: "ASM-2@v1", target: "ASM-4@v1", rel: "supported_by" },
+    ]
+  }
+};
+const b1 = localBlast("ASM-1");
+assert.deepStrictEqual(b1.impacted_ids, ["ASM-2", "ASM-3"]);
+assert.ok(b1.direct["ASM-2"]);
+assert.ok(b1.transitive["ASM-3"]);
+assert.strictEqual(b1.transitive["ASM-4"], undefined);
+
+const bGrp = localBlast("grp:GTIG");
+assert.deepStrictEqual(bGrp.impacted_ids, ["ASM-1", "ASM-2", "ASM-3"]);
+assert.ok(bGrp.direct["ASM-1"]);
+assert.ok(bGrp.transitive["ASM-2"]);
+assert.ok(bGrp.transitive["ASM-3"]);
+assert.strictEqual(bGrp.direct["ASM-4"], undefined);
+assert.strictEqual(bGrp.transitive["ASM-4"], undefined);
+
+// 3) computeBlindAgreement flags opposite decision path as Divergent even at matching PHIA/conf
+const cmp = computeBlindAgreement(
+  { judgment: { ai_judgment: { estimative_probability: "realistic-possibility", analytic_confidence: "moderate" } }, decision_context: { if_leading_holds: "Keep separate." }, sat_artifacts: [] },
+  { status: "ai-candidate", blind_path_map: { leading_index: 1, alternative_index: 0 } },
+  { blindChoice: "path-0", blindChoiceSkipLikelihood: false, blindPhia: "realistic-possibility", blindConf: "moderate" }
+);
+assert.strictEqual(cmp.badge, "Divergent");
+console.log("JS_OK");
+"""
+        run_js = subprocess.run([node, "-e", harness], capture_output=True, text=True)
+        self.assertEqual(run_js.returncode, 0, run_js.stderr)
+        self.assertIn("JS_OK", run_js.stdout)
+
+        # Contract checks for More menu view switching, active state, clipboard fallback, citation expand, and Enter key
+        self.assertIn('if (currentTab !== "workbench") switchTab("workbench");', main_js)
+        self.assertIn('role="menuitemradio" aria-checked=', main_js)
+        self.assertIn('document.execCommand("copy")', main_js)
+        self.assertIn("st.showAllEvidence = true;", main_js)
+        self.assertIn('ev.target.id === "blastInput" && ev.key === "Enter"', main_js)
 
 
 if __name__ == "__main__":

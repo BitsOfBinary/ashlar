@@ -27,7 +27,7 @@ Canonical data model specification (schema version `0.1.0`), backed by [schema/a
 | `updated_at` | `date-time \| null` | No | ISO 8601 timestamp of the most recent update. |
 | `modules_enabled` | `string[]` | Yes | Subset of `source-grading`, `structured-reasoning`, `team-governance`, `interop-stix-prov`. |
 | `claim` | `object` | Yes | `type`, optional `title` (`<= 100` chars), `statement` (`<= 280` chars), optional `narrative` (`<= 800` chars, `[E#]` citations), `scope`, `timeframe`, `question`. |
-| `decision_context` | `object` | No | Flexible `consumers[]`, optional `requirement_ids[]`, `decision_at_stake`, `decision_differential` (`high\|moderate\|low\|none`), `if_leading_holds`, `if_alternative_holds`, optional `interim_posture` (`<= 240`), optional `consumer_outcome` (`<= 300`). |
+| `decision_context` | `object` | No | Flexible `consumers[]`, optional `requirement_ids[]` (propagated to `index.jsonl` when populated for `query --requirement`), `decision_at_stake`, `decision_differential` (`high\|moderate\|low\|none`), `if_leading_holds`, `if_alternative_holds`, optional `interim_posture` (`<= 240`), optional `consumer_outcome` (`<= 300`). |
 | `collection_gaps` | `object[]` | If `collection-gap` | `{ id, gap, optional recommended_pivot, resolves[], priority }` (`recommended_pivot` only when tools are configured; `resolves[]` accepts `H#`, `SC#`, `A#`, `E#`, `S#` signpost IDs, `T#` chronology event IDs, `cluster-diamond` relationship labels, or `artifact_id`). |
 | `evidence` | `object[]` | Yes | **Hypothesis-neutral** (no `role`): `id`, multi-platform URI `source_ref`, `summary` (`<= 280`), optional `source_group`, optional `tlp` (`TLP:CLEAR\|TLP:GREEN\|TLP:AMBER\|TLP:AMBER+STRICT\|TLP:RED`), optional `observation_kind` (incl. `enrichment`), `excerpt` (`<= 300`), `snapshot_ref`, `content_hash`, `captured_at`, `workpaper_ref`, `verified_by_human`, `source_grading`. |
 | `judgment` | `object` | Yes | `ai_judgment`, `effective_judgment` (`set_by`), optional `ai_signal`, optional `calibration` (`outcome`: `confirmed\|falsified\|prevented-by-action\|indeterminate\|null`, `resolved_at`, `resolved_by`, `resolution_note`). |
@@ -63,7 +63,7 @@ Capture immutable local artefacts via `cti_assess.py snapshot`, preserving the s
   "captured_at": "2026-12-20T21:10:00Z"
 }
 ```
-Hashes normalise UTF-8 `\r\n` to `\n` for cross-platform validation consistency.
+Hashes normalise UTF-8 `\r\n` to `\n` for cross-platform validation consistency. When multiple sibling assessments draw from the same source pack (Source Intake / Multi-Question Fan-Out), name snapshots by source rather than assessment ID (e.g., `snapshots/src-2026-12-deutz-blackpoint.md`); `project --level l2` deduplicates shared snapshots, `eval` tracks references directory-wide (zero false orphans), and `blast-radius` matches shared `snapshots/...` paths, `grp:<group>`, and base URLs (including `#fragment` citations).
 
 ### External Dossiers, Workpapers, and Enum Mapping
 

@@ -9,7 +9,7 @@ Optional workspace configuration read by the `cti-assess` agent (not parsed prog
 
 ## 1. Consumers & Decision Stakes (`decision_context`)
 
-Ashlar does not hardcode organisational roles in its schema. List the consumer labels (`decision_context.consumers[]`) and decisions that hinge on your assessments. `cti-assess` uses these to judge `decision_differential` (`high`, `moderate`, `low`, `none`) and avoid running heavy SATs when competing hypotheses would not change any action.
+Ashlar does not hardcode organisational roles in its schema. List the consumer labels (`decision_context.consumers[]`) and decisions that hinge on your assessments. `cti-assess` uses these to judge `decision_differential` (`high`, `moderate`, `low`, `none`), avoid running heavy SATs when competing hypotheses would not change any action, and—in **Source Intake / Multi-Question Fan-Out** mode—propose 1–3 distinct decision-bearing assessments from a single source pack while skipping `none`-differential sprawl.
 
 Replace the placeholder rows below with your own audience (solo researcher, enterprise team, vendor, CERT, etc.):
 
@@ -71,6 +71,8 @@ Leave boxes unchecked unless actually available in your workspace. `cti-assess` 
 Skip or delete this section if you work solo or do not use formal Priority Intelligence Requirements (PIRs) and review SLAs.
 
 ### Priority Intelligence Requirements (`decision_context.requirement_ids[]`)
+
+In **Source Intake / Multi-Question Fan-Out** mode, `cti-assess` maps each distinct question derived from an incoming blog, advisory, or source pack to matching PIR IDs below (recorded in `decision_context.requirement_ids[]` and indexed in `index.jsonl` for `python scripts/cti_assess.py query --dir assessments --requirement <PIR>`). Sibling assessments share source-keyed snapshots under `assessments/snapshots/` rather than duplicating files on disk.
 
 | PIR ID | Requirement / Question | Primary Consumers | Default Tier | Review SLA |
 | :--- | :--- | :--- | :---: | :--- |

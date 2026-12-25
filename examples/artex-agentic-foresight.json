@@ -24,6 +24,10 @@
       "incident-response",
       "executive-risk"
     ],
+    "requirement_ids": [
+      "PIR-01",
+      "PIR-03"
+    ],
     "decision_at_stake": "Decide whether to reprioritize DE/IR engineering from static IOCs toward behavioral identity velocity, Graph API change alerts, and third-party OAuth auditing.",
     "decision_differential": "high",
     "if_leading_holds": "Prioritize Entra/Graph velocity detections, <3-hour IR containment playbooks, and least-privilege reviews of multi-tenant OAuth apps.",

@@ -162,6 +162,7 @@ Ask a plain-language threat intelligence question (naming `cti-assess` explicitl
 - **Threat actor activity:** `"Is APT41 still active? Focus on the last 12 months of public reporting for our IR and detection teams."`
 - **Indicator / artefact clustering:** `"Are these indicators and artefacts one threat actor, or multiple ones?"` *(paste IOCs, URLs, or attach local files)*
 - **External report or dossier audit:** `"Use cti-assess to audit this vendor blog / enrichment dossier and check for circular reporting: [link or file]"`
+- **Multi-question source intake (fan-out):** `"Process this vendor blog against templates/requirements.md and run all relevant assessments from the shared source pack: [link or file]"`
 - **On-demand critique:** `"Run Devil's Advocacy on examples/unc6201-grimbolt-attribution.json (ASM-2026-002)."`
 
 **What happens next:**
@@ -191,6 +192,8 @@ python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json -
 python scripts/cti_assess.py snapshot path/to/raw.md --out assessments/snapshots/ASM-2026-010-E1.md --relative-to assessments
 python scripts/cti_assess.py index --dir examples --stats
 python scripts/cti_assess.py query --dir examples --fragile-only --active-only --format table
+python scripts/cti_assess.py query --dir assessments --requirement PIR-03 --format table
+python scripts/cti_assess.py query --dir assessments --source <domain-or-grp:name> --format table
 python scripts/cti_assess.py project examples/unc6201-grimbolt-attribution.json --level l2 --neutral
 python scripts/cti_assess.py blast-radius --target "ASM-2026-002#A3" --dir examples   # #A3 targets assumption A3 on ASM-2026-002
 python scripts/cti_assess.py export-stix examples/unc6201-grimbolt-attribution.json

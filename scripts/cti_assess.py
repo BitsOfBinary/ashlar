@@ -3427,6 +3427,8 @@ def build_l0_entry(
         entry["title"] = str(claim["title"])[:100]
     if isinstance(dec_ctx.get("consumers"), list) and dec_ctx["consumers"]:
         entry["consumers"] = list(dec_ctx["consumers"])
+    if isinstance(dec_ctx.get("requirement_ids"), list) and dec_ctx["requirement_ids"]:
+        entry["requirement_ids"] = list(dec_ctx["requirement_ids"])
     if data.get("updated_at"):
         entry["updated_at"] = data["updated_at"]
     tg = _as_dict(data.get("team_governance"))
@@ -4950,27 +4952,53 @@ def compute_blast_radius(
     reverse_deps: dict[str, list[tuple[str, str]]] = defaultdict(list)
 
     target_norm = _normalize_stix_ref(target)
+    is_source_group = target.startswith("grp:")
+    target_group = target[4:].strip() if is_source_group else ""
+    target_is_base_url = (
+        ("://" in target_norm)
+        and ("#" not in target_norm)
+        and (not target_norm.startswith("internal://assessments/"))
+    )
     target_base_id, target_ver, target_anchor = _parse_versioned_target(target_norm)
     is_anchor = target_anchor is not None
     target_matches_active_ver = (
-        target_ver is not None
+        not is_source_group
+        and target_ver is not None
         and target_base_id in active_versions
         and target_ver == active_versions[target_base_id]
     )
 
     for aid, (_, rec) in active_records.items():
-        # Direct & transitive match via evidence[].source_ref
+        # Direct & transitive match via evidence[].source_ref / evidence[].source_group / evidence[].snapshot_ref
         for ev in rec.get("evidence") or []:
             if not isinstance(ev, dict):
                 continue
+            if is_source_group and target_group:
+                sg_val = (ev.get("source_group") or "").strip() if isinstance(ev.get("source_group"), str) else ""
+                if sg_val == target_group:
+                    reason_str = f"evidence:{ev.get('id', '?')} -> grp:{target_group}"
+                    if reason_str not in direct[aid]:
+                        direct[aid].append(reason_str)
             sref = str(ev.get("source_ref") or "")
             sref_norm = _normalize_stix_ref(sref)
-            if sref == target or sref_norm == target_norm:
-                direct[aid].append(f"evidence:{ev.get('id', '?')} -> {sref}")
+            if not is_source_group and (
+                sref == target
+                or sref_norm == target_norm
+                or (target_is_base_url and sref_norm.split("#", 1)[0] == target_norm)
+            ):
+                reason_str = f"evidence:{ev.get('id', '?')} -> {sref}"
+                if reason_str not in direct[aid]:
+                    direct[aid].append(reason_str)
+            if not is_source_group:
+                snap_ref = str(ev.get("snapshot_ref") or "").strip()
+                if snap_ref and (snap_ref == target or snap_ref == target_norm):
+                    snap_reason = f"evidence:{ev.get('id', '?')} -> {snap_ref}"
+                    if snap_reason not in direct[aid]:
+                        direct[aid].append(snap_reason)
             if sref.startswith("internal://assessments/"):
                 inner = sref[len("internal://assessments/"):]
                 s_base, s_ver, s_anchor = _parse_versioned_target(inner)
-                if s_base == target_base_id and s_base != aid:
+                if not is_source_group and s_base == target_base_id and s_base != aid:
                     ver_ok = (
                         target_ver is None
                         or s_ver == target_ver
@@ -4984,11 +5012,12 @@ def compute_blast_radius(
                         reverse_deps[s_base].append((aid, f"transitive:evidence:{ev.get('id', '?')} -> {sref}"))
 
         # Direct match via interop.stix_refs[]
-        interop_obj = rec.get("interop")
-        if isinstance(interop_obj, dict):
-            for stix_ref in interop_obj.get("stix_refs") or []:
-                if isinstance(stix_ref, str) and _normalize_stix_ref(stix_ref) == target_norm:
-                    direct[aid].append(f"interop:stix_ref -> {stix_ref}")
+        if not is_source_group:
+            interop_obj = rec.get("interop")
+            if isinstance(interop_obj, dict):
+                for stix_ref in interop_obj.get("stix_refs") or []:
+                    if isinstance(stix_ref, str) and _normalize_stix_ref(stix_ref) == target_norm:
+                        direct[aid].append(f"interop:stix_ref -> {stix_ref}")
 
         # Direct & reverse edge indexing via links[]
         for link in rec.get("links") or []:
@@ -5003,16 +5032,17 @@ def compute_blast_radius(
             if tid_base == aid:
                 continue
             is_match = False
-            if tid == target or tid_norm == target_norm:
-                is_match = True
-            elif tid_base == target_base_id:
-                ver_ok = (
-                    target_ver is None
-                    or tid_ver == target_ver
-                    or (tid_ver is None and target_matches_active_ver)
-                )
-                if ver_ok:
-                    is_match = (not is_anchor) or (tid_anchor == target_anchor)
+            if not is_source_group:
+                if tid == target or tid_norm == target_norm:
+                    is_match = True
+                elif tid_base == target_base_id:
+                    ver_ok = (
+                        target_ver is None
+                        or tid_ver == target_ver
+                        or (tid_ver is None and target_matches_active_ver)
+                    )
+                    if ver_ok:
+                        is_match = (not is_anchor) or (tid_anchor == target_anchor)
             if is_match:
                 direct[aid].append(f"link:{rel} -> {tid}")
             if rel in TRANSITIVE_RELATIONS and tid_base in active_records:
@@ -5024,7 +5054,8 @@ def compute_blast_radius(
     visited: set[str] = set(direct.keys())
     queue: deque[str] = deque(direct.keys())
     if (
-        not is_anchor
+        not is_source_group
+        and not is_anchor
         and target_base_id in active_records
         and target_base_id not in visited
         and (target_ver is None or target_matches_active_ver)
@@ -5035,7 +5066,7 @@ def compute_blast_radius(
     while queue:
         curr = queue.popleft()
         for dep_aid, why in reverse_deps.get(curr, []):
-            if dep_aid == target_base_id and not is_anchor:
+            if not is_source_group and dep_aid == target_base_id and not is_anchor:
                 continue
             if dep_aid not in visited:
                 visited.add(dep_aid)
@@ -6257,8 +6288,13 @@ def _iter_entry_strings(value: Any) -> list[str]:
     return []
 
 
-def compute_calibration(directory: Path) -> dict[str, Any]:
-    files = discover_assessment_files(directory)
+def compute_calibration(
+    directory: Path,
+    *,
+    active_only: bool = False,
+    records: list[tuple[Path, dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    source_records = records if records is not None else [(p, load_record(p)) for p in discover_assessment_files(directory)]
     ai_sq_errors: list[float] = []
     eff_sq_errors: list[float] = []
     paired_ai_errors: list[float] = []
@@ -6295,14 +6331,13 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
         lambda: {"reviewed": 0, "amended": 0}
     )
 
-    for p in files:
-        rec = load_record(p)
+    for p, rec in source_records:
         prov = rec.get("provenance") or {}
         agent = prov.get("agent_id", "unknown")
         model_profile = _model_profile_key(prov)
         claim_type = (rec.get("claim") or {}).get("type", "unknown")
         status = rec.get("status")
-        if status == "superseded":
+        if status == "superseded" or (active_only and status in INACTIVE_STATUSES):
             continue
         judgment = _as_dict(rec.get("judgment"))
         ai_j = _as_opt_dict(judgment.get("ai_judgment"))
@@ -6537,6 +6572,8 @@ def query_index(
     limit: int = 20,
     model: str | None = None,
     reasoning_effort: str | None = None,
+    requirement: str | None = None,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """Query index.jsonl (auto-detecting staleness) without hydrating full archives."""
     if not directory.is_dir():
@@ -6589,6 +6626,11 @@ def query_index(
 
     now_dt = datetime.now(timezone.utc)
     q = text.lower() if text else None
+    req_target = requirement.strip().lower() if requirement and requirement.strip() else None
+    src_raw = source.strip() if source and source.strip() else None
+    src_is_group = bool(src_raw and src_raw.lower().startswith("grp:"))
+    src_grp_want = src_raw[4:].strip().lower() if src_is_group and src_raw else ""
+    src_q = src_raw.lower() if src_raw and not src_is_group else None
     completed_for_overdue = INACTIVE_STATUSES | {"endorsed", "amended"}
     matches: list[dict[str, Any]] = []
     for entry in entries:
@@ -6603,6 +6645,14 @@ def query_index(
             continue
         if consumer and consumer not in (entry.get("consumers") or []):
             continue
+        if req_target is not None:
+            entry_reqs = {
+                str(r).strip().lower()
+                for r in (entry.get("requirement_ids") or [])
+                if isinstance(r, str) and r.strip()
+            }
+            if req_target not in entry_reqs:
+                continue
         if owner and entry.get("owner") != owner:
             continue
         if tier is not None and entry.get("tier") != tier:
@@ -6635,6 +6685,32 @@ def query_index(
             hay = " ".join(_iter_entry_strings(entry)).lower()
             if q not in hay:
                 continue
+        if src_raw is not None:
+            rel_path = entry.get("path")
+            rec_path = (directory / rel_path) if isinstance(rel_path, str) and rel_path else None
+            if rec_path is None or not rec_path.is_file():
+                continue
+            rec = load_record(rec_path)
+            ev_list = [ev for ev in (rec.get("evidence") or []) if isinstance(ev, dict)]
+            if src_is_group:
+                if not src_grp_want or not any(
+                    isinstance(ev.get("source_group"), str) and ev["source_group"].strip().lower() == src_grp_want
+                    for ev in ev_list
+                ):
+                    continue
+            elif src_q is not None:
+                input_refs = [
+                    r for r in ((rec.get("provenance") or {}).get("input_refs") or [])
+                    if isinstance(r, str)
+                ]
+                src_fields: list[str] = list(input_refs)
+                for ev in ev_list:
+                    for key in ("source_ref", "source_group", "snapshot_ref"):
+                        val = ev.get(key)
+                        if isinstance(val, str) and val:
+                            src_fields.append(val)
+                if not any(src_q in fld.lower() for fld in src_fields):
+                    continue
         matches.append(entry)
     if sort_by == "created_at":
         matches.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
@@ -6826,6 +6902,8 @@ def _cmd_query(args: argparse.Namespace) -> int:
         limit=args.limit,
         model=args.model,
         reasoning_effort=args.reasoning_effort,
+        requirement=args.requirement,
+        source=args.source,
     )
     if args.format == "table":
         out_lines = [
@@ -7160,6 +7238,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         read_only=args.read_only,
         allow_writes=args.allow_writes,
         open_browser=args.open,
+        allow_non_loopback=args.allow_non_loopback,
         schema_path=Path(args.schema),
     )
 
@@ -7168,16 +7247,24 @@ def _cmd_export_html(args: argparse.Namespace) -> int:
     import ashlar_web
 
     out_path = Path(args.output) if args.output else None
+    views: tuple[str, ...] | None = None
+    if getattr(args, "consumer_only", False):
+        views = ("consumer",)
+    elif getattr(args, "blind_only", False):
+        views = ("strict-blind", "light-blind")
     html, stats = ashlar_web.export_workspace_html(
         Path(args.path),
         output_path=out_path,
         active_only=args.active_only,
         include_snapshots=args.include_snapshots,
         max_snapshot_bytes=args.max_snapshot_bytes,
+        views=views,
         schema_path=Path(args.schema),
     )
     if stats.get("tlp_warning"):
         print(f"WARN: {stats['tlp_warning']}", file=sys.stderr)
+    if stats.get("skipped_snapshots"):
+        print(f"WARN: Skipped {stats['skipped_snapshots']} unverified/unreadable snapshot(s).", file=sys.stderr)
     if out_path is not None:
         _write_stdout_text(f"Wrote {stats['count']} assessment(s) ({stats['bytes']} bytes) to {out_path}\n")
     else:
@@ -7231,6 +7318,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_qry.add_argument("--claim-type", choices=sorted(VALID_CLAIM_TYPES), help="Filter by claim.type.")
     p_qry.add_argument("--clearance", choices=sorted(VALID_DISSEMINATION_CLEARANCES), help="Filter by team_governance.dissemination_clearance.")
     p_qry.add_argument("--consumer", help="Filter by decision_context.consumers entry.")
+    p_qry.add_argument("--requirement", help="Filter by decision_context.requirement_ids entry (case-insensitive exact match, e.g., PIR-03).")
+    p_qry.add_argument("--source", help="Filter by source URI, source_group (or grp:<name>), shared snapshot_ref, or input_refs substring.")
     p_qry.add_argument("--owner", help="Filter by team_governance.owner.")
     p_qry.add_argument("--tier", type=int, choices=[1, 2, 3], help="Filter by assessment tier.")
     p_qry.add_argument("--differential", choices=["high", "moderate", "low", "none"], help="Filter by decision_differential.")
@@ -7263,8 +7352,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_proj.add_argument("--allow-unverified", action="store_true", help="Skip snapshot content_hash verification / missing-file errors in L2 projection.")
     p_proj.set_defaults(func=_cmd_project)
 
-    p_br = sub.add_parser("blast-radius", help="Find assessments impacted by a URI, STIX ID, assessment, or ASM[@vN]#A# anchor.")
-    p_br.add_argument("--target", required=True, help="Source URI, STIX ID, assessment_id, or ASM-ID[@vN]#A# anchor.")
+    p_br = sub.add_parser("blast-radius", help="Find assessments impacted by a URI, STIX ID, shared snapshot, grp:<group>, assessment, or ASM[@vN]#A# anchor.")
+    p_br.add_argument("--target", required=True, help="Source/base URI, shared snapshots/... path, grp:<group>, STIX ID, assessment_id, or ASM-ID[@vN]#A# anchor.")
     p_br.add_argument("--dir", required=True, help="Directory containing assessment JSON files.")
     p_br.add_argument("--flag-needs-review", action="store_true", help="Transition active impacted records to needs-review.")
     p_br.add_argument("--reviewer", default="system:blast-radius", help="Reviewer ID recorded when flagging.")
@@ -7384,6 +7473,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--read-only", action="store_true", help="Disable all mutating write endpoints.")
     p_srv.add_argument("--allow-writes", action="store_true", help="Allow writes on reference suites (examples/ or tests/fixtures/).")
     p_srv.add_argument("--open", action="store_true", help="Open workbench URL in default browser on startup.")
+    p_srv.add_argument("--allow-non-loopback", action="store_true", help="Allow binding to non-loopback interfaces (unsafe without external auth/TLS).")
     p_srv.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
     p_srv.set_defaults(func=_cmd_serve)
 
@@ -7393,6 +7483,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_html.add_argument("--active-only", action="store_true", help="Exclude superseded, retracted, and rejected records.")
     p_html.add_argument("--include-snapshots", action="store_true", help="Embed hydrated L2 snapshots for offline inspection.")
     p_html.add_argument("--max-snapshot-bytes", type=int, default=DEFAULT_MAX_SNAPSHOT_BYTES, help="Max UTF-8 bytes per embedded snapshot (default: 65536).")
+    html_scope = p_html.add_mutually_exclusive_group()
+    html_scope.add_argument("--consumer-only", action="store_true", help="Bundle only the consumer stakeholder brief view (omits full/AI audit views).")
+    html_scope.add_argument("--blind-only", action="store_true", help="Bundle only blind review views and omit unmasked L0 claims/graph/calibration.")
     p_html.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
     p_html.set_defaults(func=_cmd_export_html)
 

@@ -6177,7 +6177,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           <td class="mono tabular">${it.effective_brier !== undefined ? Number(it.effective_brier).toFixed(4) : "\u2014"}</td>
         </tr>`).join("") + `</tbody></table></div></div>`;
     }
-    html += `<div class="small muted">Tip: Set <span class="mono">ASHLAR_MODEL</span> / <span class="mono">ASHLAR_REASONING_EFFORT</span> in your environment, or run <span class="mono">python scripts/cti_assess.py stamp-provenance --dir assessments --only-missing --include-placeholders --model ...</span>.</div>`;
+    html += `<div class="small muted">Tip: Run <span class="mono">python scripts/cti_assess.py stamp-provenance &lt;file&gt; --auto</span> for per-session runtime capture (automatic in Antigravity via <span class="mono">.agents/hooks.json</span>), or <span class="mono">stamp-provenance --dir assessments --only-missing --include-placeholders --model ...</span> to backfill manually.</div>`;
     root.innerHTML = html;
   }
 

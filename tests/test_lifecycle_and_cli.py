@@ -758,6 +758,152 @@ class TestLifecycleAndCli(unittest.TestCase):
             self.assertEqual(cti_assess.load_record(p_real)["provenance"]["model"], "anthropic/claude-opus-4-6")
             self.assertIsNone(cti_assess.load_record(p_term)["provenance"]["model"])
 
+    def test_runtime_model_parsing_auto_detect_and_hook_handler(self) -> None:
+        # 1) parse_runtime_model_string normalization
+        cases = [
+            ("gemini-4-neon-high", ("google/gemini-4-neon", "high")),
+            ("gemini-helium-high", ("google/gemini-helium", "high")),
+            ("gemini-2.5-pro-xhigh", ("google/gemini-2.5-pro", "max")),
+            ("claude-opus-4-6-high", ("anthropic/claude-opus-4-6", "high")),
+            ("gpt-5.2-medium", ("openai/gpt-5.2", "medium")),
+            ("o3-high", ("openai/o3", "high")),
+            ("google/gemini-2.5-pro", ("google/gemini-2.5-pro", None)),
+            ("llama3.3", ("llama3.3", None)),
+            ("auto", (None, None)),
+            ("subagent", (None, None)),
+            ("unknown", (None, None)),
+            (None, (None, None)),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(cti_assess.parse_runtime_model_string(raw), expected, raw)
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            snaps = d / "snapshots"
+            snaps.mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", snaps / "ASM-2026-006-E1.json")
+
+            def _make(fname: str, aid: str, model_val: str | None = None, author_type: str = "ai") -> Path:
+                r = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+                r["assessment_id"] = aid
+                r["provenance"]["author_type"] = author_type
+                r["provenance"]["model"] = model_val
+                r["provenance"]["reasoning_effort"] = None
+                r["provenance"]["model_source"] = None
+                r["provenance"]["execution_mode"] = None
+                if author_type == "human":
+                    r["status"] = "human-authored"
+                    r["judgment"]["ai_judgment"] = None
+                    r["judgment"]["effective_judgment"]["set_by"] = "human-authored"
+                out = d / fname
+                cti_assess.save_json(out, r)
+                return out
+
+            p_target = _make("rt-target.json", "ASM-RT-1", None)
+            p_ph = _make("rt-placeholder.json", "ASM-RT-2", "subagent")
+            p_keep = _make("rt-keep.json", "ASM-RT-3", "anthropic/claude-opus-4-6")
+            p_human = _make("rt-human.json", "ASM-RT-4", None, author_type="human")
+
+            # Dual-model transcript (plan model + execution model that wrote rt-target.json)
+            tr_single = d / "transcript-single.jsonl"
+            tr_single.write_text(
+                "\n".join([
+                    json.dumps({"step_index": 1, "model": "gemini-4-neon-high", "tool_calls": [{"name": "read_file", "args": {}}]}),
+                    json.dumps({"step_index": 2, "model": "gemini-helium-high", "tool_calls": [{"name": "write_file", "args": {"Path": str(p_target)}}]}),
+                    json.dumps({"step_index": 3, "model": "gemini-4-neon-high", "tool_calls": []}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            rt_single = cti_assess.detect_runtime_provenance(p_target, transcript_path=tr_single)
+            self.assertEqual(rt_single["model"], "google/gemini-helium")
+            self.assertEqual(rt_single["reasoning_effort"], "high")
+            self.assertEqual(rt_single["model_source"], "runtime")
+            self.assertEqual(rt_single["execution_mode"], "single-context")
+
+            # Transcript with invoke_subagent reports isolated-subagents
+            tr_sub = d / "transcript-sub.jsonl"
+            tr_sub.write_text(
+                "\n".join([
+                    json.dumps({"step_index": 1, "model": "gemini-4-neon-high", "tool_calls": [{"name": "invoke_subagent", "args": {}}]}),
+                    json.dumps({"step_index": 2, "model": "gemini-helium-high", "tool_calls": [{"name": "write_file", "args": {"Path": str(p_target)}}]}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            rt_sub = cti_assess.detect_runtime_provenance(p_target, transcript_path=tr_sub)
+            self.assertEqual(rt_sub["execution_mode"], "isolated-subagents")
+
+            # --auto stamps unset & placeholder, preserves existing valid model, skips human-authored
+            env_clean = {k: v for k, v in os.environ.items() if not k.startswith("ASHLAR_") and not k.startswith("ANTIGRAVITY_")}
+            with unittest.mock.patch.dict(os.environ, env_clean, clear=True):
+                s_ok, e_ok, _ = cti_assess.stamp_provenance_record(p_target, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_ok, [])
+                self.assertTrue(s_ok["saved"])
+                self.assertEqual(s_ok["provenance"]["model"], "google/gemini-helium")
+                self.assertEqual(s_ok["provenance"]["reasoning_effort"], "high")
+                self.assertEqual(s_ok["provenance"]["model_source"], "runtime")
+                self.assertEqual(s_ok["provenance"]["execution_mode"], "single-context")
+
+                s_ph, e_ph, _ = cti_assess.stamp_provenance_record(p_ph, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_ph, [])
+                self.assertTrue(s_ph["saved"])
+                self.assertEqual(s_ph["provenance"]["model"], "google/gemini-4-neon")
+
+                s_keep, e_keep, _ = cti_assess.stamp_provenance_record(p_keep, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_keep, [])
+                self.assertEqual(cti_assess.load_record(p_keep)["provenance"]["model"], "anthropic/claude-opus-4-6")
+                self.assertEqual(cti_assess.load_record(p_keep)["provenance"]["execution_mode"], "single-context")
+
+                s_hu, e_hu, _ = cti_assess.stamp_provenance_record(p_human, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_hu, [])
+                self.assertFalse(s_hu["saved"])
+                self.assertEqual(s_hu["skipped_reason"], "human-authored assessment")
+
+                # No env and no transcript -> clean exit 0 no-op
+                p_noop = _make("rt-noop.json", "ASM-RT-5", None)
+                buf_noop = io.StringIO()
+                with contextlib.redirect_stdout(buf_noop):
+                    rc_noop = cti_assess.main(["stamp-provenance", str(p_noop), "--auto", "--no-env"])
+                self.assertEqual(rc_noop, 0)
+                self.assertEqual(json.loads(buf_noop.getvalue())["skipped_reason"], "no runtime provenance detected")
+
+            # --from-hook stamps an incomplete ACH draft, ignores protected & non-assessment files
+            p_draft = _make("rt-draft.json", "ASM-RT-6", None)
+            draft_rec = cti_assess.load_record(p_draft)
+            draft_rec["sat_artifacts"] = [{"technique": "ach", "hypotheses": [{"id": "H1", "label": "Only"}]}]
+            cti_assess.save_json(p_draft, draft_rec)
+
+            hook_payload = json.dumps({
+                "toolCall": {"name": "write_file", "args": {"Path": str(p_draft)}},
+                "transcriptPath": str(tr_single),
+                "modelName": "auto",
+                "cwd": str(d),
+            })
+            out_buf = io.StringIO()
+            with unittest.mock.patch.object(sys, "stdin", io.StringIO(hook_payload)), contextlib.redirect_stdout(out_buf):
+                rc_hook = cti_assess.main(["stamp-provenance", "--from-hook"])
+            self.assertEqual(rc_hook, 0)
+            self.assertEqual(json.loads(out_buf.getvalue()), {})
+            self.assertEqual(cti_assess.load_record(p_draft)["provenance"]["model"], "google/gemini-4-neon")
+            self.assertEqual(cti_assess.load_record(p_draft)["provenance"]["model_source"], "runtime")
+
+            # Protected example file & non-assessment JSON are untouched
+            ex_file = EXAMPLES_DIR / "clickfix-lure-triage.json"
+            ex_before = ex_file.read_text(encoding="utf-8")
+            other_json = d / "misc.json"
+            other_json.write_text('{"hello": "world"}', encoding="utf-8")
+            for skip_target in (ex_file, other_json):
+                skip_payload = json.dumps({
+                    "toolCall": {"name": "write_file", "args": {"Path": str(skip_target)}},
+                    "transcriptPath": str(tr_single),
+                    "cwd": str(d),
+                })
+                ob = io.StringIO()
+                with unittest.mock.patch.object(sys, "stdin", io.StringIO(skip_payload)), contextlib.redirect_stdout(ob):
+                    self.assertEqual(cti_assess.main(["stamp-provenance", "--from-hook"]), 0)
+                self.assertEqual(json.loads(ob.getvalue()), {})
+            self.assertEqual(ex_file.read_text(encoding="utf-8"), ex_before)
+            self.assertEqual(other_json.read_text(encoding="utf-8"), '{"hello": "world"}')
+
     def test_multi_assessment_shared_sources_pir_query_and_blast_radius(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)

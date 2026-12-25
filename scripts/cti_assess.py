@@ -4,24 +4,25 @@
 Stdlib-first Python 3.10+ utility. Uses `jsonschema` when installed,
 with pure-stdlib fallbacks for JSON assessments and core checks.
 
-Subcommands (17):
-    validate      Validate assessments against schema, [E#] grounding, snapshots, and SAT maths.
-    recalc-ach    Deterministically compute ACH scores, sensitivity, and log cell overrides.
-    snapshot      Save a local L2 source snapshot with normalised SHA-256 content hash.
-    index         Build L0 hot graph index (index.jsonl); pass --stats for L0/L1/L2 token ratios.
-    query         Search and filter L0 index.jsonl records without loading full archives.
-    project       Emit progressive-disclosure payload (l0 | l1 | l2) with --neutral / byte caps.
-    blast-radius  Trace direct & transitive dependencies on a URI, STIX ID, assessment, or ASM[@vN]#A# anchor.
-    render        Render a Markdown audit brief (strict --blind, --light-blind, --consumer, or full).
-    start-review  Transition an assessment to in-review status (optionally claiming with --reviewer).
-    review        Record a human review (endorse|amend|reject|defer|retract) or --interactive mode.
-    supersede     Mark an assessment superseded and mint a linked v+1 record.
-    resolve       Record a calibration outcome (confirmed|falsified|prevented-by-action|indeterminate).
-    calibration   Compute dual-layer calibration (process_audit + paired outcome_brier).
-    eval          Score assessments against deterministic tradecraft, blind-leak, and hygiene rubrics.
-    export-stix   Export an assessment as a STIX 2.1 JSON bundle (extension-definition, TLP, report, opinions, relationships).
-    serve         Run localhost-only HTML workbench & blind-review server (auto read-only on reference suites).
-    export-html   Export assessment(s) as a portable, offline single-file HTML snapshot.
+Subcommands (18):
+    validate         Validate assessments against schema, [E#] grounding, snapshots, and SAT maths.
+    recalc-ach       Deterministically compute ACH scores, sensitivity, and log cell overrides.
+    snapshot         Save a local L2 source snapshot with normalised SHA-256 content hash.
+    index            Build L0 hot graph index (index.jsonl); pass --stats for L0/L1/L2 token ratios.
+    query            Search and filter L0 index.jsonl records without loading full archives.
+    project          Emit progressive-disclosure payload (l0 | l1 | l2) with --neutral / byte caps.
+    blast-radius     Trace direct & transitive dependencies on a URI, STIX ID, assessment, or ASM[@vN]#A# anchor.
+    render           Render a Markdown audit brief (strict --blind, --light-blind, --consumer, or full).
+    start-review     Transition an assessment to in-review status (optionally claiming with --reviewer).
+    review           Record a human review (endorse|amend|reject|defer|retract) or --interactive mode.
+    supersede        Mark an assessment superseded and mint a linked v+1 record.
+    stamp-provenance Stamp model, reasoning_effort, model_source, execution_mode, or agent_id from CLI flags or ASHLAR_* env vars.
+    resolve          Record a calibration outcome (confirmed|falsified|prevented-by-action|indeterminate).
+    calibration      Compute dual-layer calibration (process_audit + paired outcome_brier).
+    eval             Score assessments against deterministic tradecraft, blind-leak, and hygiene rubrics.
+    export-stix      Export an assessment as a STIX 2.1 JSON bundle (extension-definition, TLP, report, opinions, relationships).
+    serve            Run localhost-only HTML workbench & blind-review server (auto read-only on reference suites).
+    export-html      Export assessment(s) as a portable, offline single-file HTML snapshot.
 """
 
 from __future__ import annotations
@@ -209,6 +210,14 @@ VALID_DECEPTION_RISKS = {"low", "medium", "high", "unknown"}
 VALID_ADMIRALTY_RELIABILITY = {"A", "B", "C", "D", "E", "F"}
 VALID_SET_BY = {"ai-unreviewed", "human-endorsed", "human-overridden", "human-authored"}
 VALID_AUTHOR_TYPES = {"ai", "human", "hybrid"}
+VALID_REASONING_EFFORTS = {"none", "low", "medium", "high", "max"}
+REASONING_EFFORT_ALIASES: dict[str, str] = {"minimal": "low", "xhigh": "max"}
+VALID_MODEL_SOURCES = {"runtime", "user-declared", "self-reported"}
+VALID_EXECUTION_MODES = {"isolated-subagents", "single-context", "api-pipeline", "human-only"}
+PLACEHOLDER_MODEL_PATTERN = re.compile(
+    r"^(?:subagent(?:[-_][a-z0-9]+)?|agent|llm|ai|model|unknown|default|auto|n/a|none|tbd)$",
+    re.IGNORECASE,
+)
 VALID_DIFFERENTIALS = {"high", "moderate", "low", "none"}
 VALID_PRIORITIES = {"high", "medium", "low"}
 VALID_LINK_RELATIONSHIPS = {
@@ -1747,12 +1756,27 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
         prov_dict = prov
         _stdlib_check_keys(
             prov,
-            {"author_type", "agent_id", "model", "prompt_or_workflow_ref", "prompt_template_hash", "skill_chain", "routing_rationale", "input_refs"},
+            {
+                "author_type",
+                "agent_id",
+                "model",
+                "reasoning_effort",
+                "model_source",
+                "execution_mode",
+                "prompt_or_workflow_ref",
+                "prompt_template_hash",
+                "skill_chain",
+                "routing_rationale",
+                "input_refs",
+            },
             "provenance", path, errors,
         )
         _stdlib_check_str(prov, "author_type", "provenance", path, errors, required=True, enum=VALID_AUTHOR_TYPES)
         _stdlib_check_str(prov, "agent_id", "provenance", path, errors, required=True, min_len=1)
         _stdlib_check_str(prov, "model", "provenance", path, errors, nullable=True)
+        _stdlib_check_str(prov, "reasoning_effort", "provenance", path, errors, nullable=True, enum=VALID_REASONING_EFFORTS)
+        _stdlib_check_str(prov, "model_source", "provenance", path, errors, nullable=True, enum=VALID_MODEL_SOURCES)
+        _stdlib_check_str(prov, "execution_mode", "provenance", path, errors, nullable=True, enum=VALID_EXECUTION_MODES)
         _stdlib_check_str(prov, "prompt_or_workflow_ref", "provenance", path, errors, nullable=True)
         _stdlib_check_str(prov, "prompt_template_hash", "provenance", path, errors, nullable=True, pattern=SHA256_HEX_PATTERN)
         _stdlib_check_str(prov, "routing_rationale", "provenance", path, errors, nullable=True, max_len=500)
@@ -2106,6 +2130,27 @@ def _validate_evidence(
             warnings.append(
                 f"{path}: provenance.input_refs appears to contain a local workstation user directory path ('{iref}')."
             )
+    p_model = prov.get("model")
+    p_effort = prov.get("reasoning_effort")
+    p_msrc = prov.get("model_source")
+    p_emode = prov.get("execution_mode")
+    p_author = prov.get("author_type")
+    if isinstance(p_model, str) and PLACEHOLDER_MODEL_PATTERN.fullmatch(p_model.strip()):
+        warnings.append(
+            f"{path}: provenance.model '{p_model}' looks like a generic placeholder; record a concrete model ID or set null when unknown."
+        )
+    if p_author == "human" and (p_model is not None or p_effort is not None):
+        warnings.append(
+            f"{path}: provenance.author_type is 'human' but model/reasoning_effort is set; leave both null for human-authored records."
+        )
+    if p_author in {"ai", "hybrid"} and p_emode == "human-only":
+        warnings.append(
+            f"{path}: provenance.execution_mode='human-only' conflicts with provenance.author_type='{p_author}'."
+        )
+    if p_msrc is not None and p_model is None and p_effort is None:
+        warnings.append(
+            f"{path}: provenance.model_source='{p_msrc}' is set while both model and reasoning_effort are null."
+        )
 
     # Detect local derived_from cycles (DFS 3-color)
     color: dict[str, int] = {}
@@ -3248,6 +3293,10 @@ def _strip_neutral_fields(proj: dict[str, Any]) -> None:
     if isinstance(prov, dict):
         prov.pop("routing_rationale", None)
         prov.pop("skill_chain", None)
+        prov.pop("model", None)
+        prov.pop("reasoning_effort", None)
+        prov.pop("model_source", None)
+        prov.pop("execution_mode", None)
     dec_ctx = proj.get("decision_context")
     if isinstance(dec_ctx, dict):
         dec_ctx.pop("if_leading_holds", None)
@@ -3388,6 +3437,11 @@ def build_l0_entry(
     cal = _as_dict(judgment.get("calibration"))
     if cal.get("outcome"):
         entry["outcome"] = cal["outcome"]
+    prov = _as_dict(data.get("provenance"))
+    for prov_key in ("model", "reasoning_effort", "execution_mode"):
+        pval = prov.get(prov_key)
+        if isinstance(pval, str) and pval:
+            entry[prov_key] = pval
     if path is not None:
         if base_dir is not None:
             try:
@@ -4392,6 +4446,178 @@ def _strip_ach_overrides(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return cleaned
 
 
+def _normalize_reasoning_effort(raw: str) -> tuple[str, str | None]:
+    """Normalize reasoning_effort string (mapping minimal->low, xhigh->max)."""
+    cleaned = raw.strip().lower()
+    if cleaned in VALID_REASONING_EFFORTS:
+        return cleaned, None
+    if cleaned in REASONING_EFFORT_ALIASES:
+        mapped = REASONING_EFFORT_ALIASES[cleaned]
+        return mapped, f"Normalized reasoning_effort '{raw}' -> '{mapped}'."
+    allowed = sorted(VALID_REASONING_EFFORTS)
+    aliases = ", ".join(f"{k}->{v}" for k, v in sorted(REASONING_EFFORT_ALIASES.items()))
+    raise ValueError(f"Invalid reasoning_effort '{raw}'. Allowed: {allowed} (aliases: {aliases}).")
+
+
+def _model_profile_key(prov: dict[str, Any]) -> str:
+    """Build calibration grouping key ('model@effort', 'model', 'unknown@effort', or 'unknown')."""
+    raw_m = prov.get("model")
+    raw_e = prov.get("reasoning_effort")
+    m = raw_m.strip() if isinstance(raw_m, str) and raw_m.strip() else None
+    e = raw_e.strip() if isinstance(raw_e, str) and raw_e.strip() else None
+    if m and e:
+        return f"{m}@{e}"
+    if m:
+        return m
+    if e:
+        return f"unknown@{e}"
+    return "unknown"
+
+
+def stamp_provenance_record(
+    assessment_path: Path,
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+    model_source: str | None = None,
+    execution_mode: str | None = None,
+    agent_id: str | None = None,
+    from_env: bool = True,
+    clear_model: bool = False,
+    force: bool = False,
+    if_updated_at: str | None = None,
+    dry_run: bool = False,
+    schema_path: Path = DEFAULT_SCHEMA_PATH,
+) -> tuple[dict[str, Any], list[str], list[str]]:
+    """Deterministically stamp model, reasoning_effort, model_source, execution_mode, or agent_id."""
+    if not dry_run:
+        _ensure_json_path(assessment_path, "stamp-provenance")
+
+    data = load_record(assessment_path)
+    _check_optimistic_lock(data, if_updated_at, assessment_path)
+    status = data.get("status")
+    if status in TERMINAL_STATUSES and not force:
+        return (
+            {"saved": False, "assessment_id": data.get("assessment_id"), "status": status},
+            [f"{assessment_path}: Cannot stamp provenance on terminal status '{status}' (pass --force to override)."],
+            [],
+        )
+
+    def _clean_opt(val: str | None) -> str | None:
+        if val is None:
+            return None
+        s = val.strip()
+        return s if s else None
+
+    cli_model = _clean_opt(model)
+    cli_effort = _clean_opt(reasoning_effort)
+    cli_msrc = _clean_opt(model_source)
+    cli_emode = _clean_opt(execution_mode)
+    cli_agent = _clean_opt(agent_id)
+
+    env_model = _clean_opt(os.environ.get("ASHLAR_MODEL")) if from_env else None
+    env_effort = _clean_opt(os.environ.get("ASHLAR_REASONING_EFFORT")) if from_env else None
+    env_msrc = _clean_opt(os.environ.get("ASHLAR_MODEL_SOURCE")) if from_env else None
+    env_emode = _clean_opt(os.environ.get("ASHLAR_EXECUTION_MODE")) if from_env else None
+    env_agent = _clean_opt(os.environ.get("ASHLAR_AGENT_ID")) if from_env else None
+
+    if clear_model and (cli_model is not None or cli_effort is not None):
+        raise ValueError("--clear-model cannot be combined with --model or --reasoning-effort.")
+
+    eff_model = None if clear_model else (cli_model if cli_model is not None else env_model)
+    eff_effort_raw = None if clear_model else (cli_effort if cli_effort is not None else env_effort)
+    eff_msrc = None if clear_model else (cli_msrc if cli_msrc is not None else env_msrc)
+    eff_emode = cli_emode if cli_emode is not None else env_emode
+    eff_agent = cli_agent if cli_agent is not None else env_agent
+
+    if not clear_model and all(v is None for v in (eff_model, eff_effort_raw, eff_msrc, eff_emode, eff_agent)):
+        return (
+            {"saved": False, "assessment_id": data.get("assessment_id"), "status": status},
+            [
+                f"{assessment_path}: No provenance values supplied. Pass flags "
+                "(--model, --reasoning-effort, --model-source, --execution-mode, --agent-id, --clear-model) "
+                "or set ASHLAR_MODEL / ASHLAR_REASONING_EFFORT / ASHLAR_MODEL_SOURCE / ASHLAR_EXECUTION_MODE / ASHLAR_AGENT_ID."
+            ],
+            [],
+        )
+
+    prov = data.get("provenance")
+    if not isinstance(prov, dict):
+        return (
+            {"saved": False, "assessment_id": data.get("assessment_id"), "status": status},
+            [f"{assessment_path}: [provenance] must be an object."],
+            [],
+        )
+
+    extra_warns: list[str] = []
+    norm_note: str | None = None
+    if clear_model:
+        prov["model"] = None
+        prov["reasoning_effort"] = None
+        prov["model_source"] = None
+    else:
+        stamped_model_or_effort = False
+        from_env_model_or_effort = False
+        from_cli_model_or_effort = False
+        if eff_model is not None:
+            prov["model"] = eff_model
+            stamped_model_or_effort = True
+            if cli_model is not None:
+                from_cli_model_or_effort = True
+            else:
+                from_env_model_or_effort = True
+        if eff_effort_raw is not None:
+            norm_eff, norm_note = _normalize_reasoning_effort(eff_effort_raw)
+            prov["reasoning_effort"] = norm_eff
+            stamped_model_or_effort = True
+            if norm_note:
+                extra_warns.append(f"{assessment_path}: {norm_note}")
+            if cli_effort is not None:
+                from_cli_model_or_effort = True
+            else:
+                from_env_model_or_effort = True
+        if eff_msrc is not None:
+            if eff_msrc not in VALID_MODEL_SOURCES:
+                raise ValueError(f"Invalid model_source '{eff_msrc}'. Allowed: {sorted(VALID_MODEL_SOURCES)}.")
+            prov["model_source"] = eff_msrc
+        elif stamped_model_or_effort:
+            if from_cli_model_or_effort:
+                prov["model_source"] = "user-declared"
+            elif from_env_model_or_effort:
+                prov["model_source"] = "runtime"
+
+    if eff_emode is not None:
+        if eff_emode not in VALID_EXECUTION_MODES:
+            raise ValueError(f"Invalid execution_mode '{eff_emode}'. Allowed: {sorted(VALID_EXECUTION_MODES)}.")
+        prov["execution_mode"] = eff_emode
+    if eff_agent is not None:
+        prov["agent_id"] = eff_agent
+
+    data["updated_at"] = utc_now_iso()
+    errs, warns = validate_record(data, assessment_path, schema_path=schema_path)
+    all_warns = extra_warns + warns
+    saved = False
+    if not errs and not dry_run:
+        save_json(assessment_path, data)
+        saved = True
+
+    summary: dict[str, Any] = {
+        "saved": saved,
+        "dry_run": dry_run,
+        "assessment_id": data.get("assessment_id"),
+        "provenance": {
+            "agent_id": prov.get("agent_id"),
+            "model": prov.get("model"),
+            "reasoning_effort": prov.get("reasoning_effort"),
+            "model_source": prov.get("model_source"),
+            "execution_mode": prov.get("execution_mode"),
+        },
+    }
+    if norm_note:
+        summary["normalized_effort_note"] = norm_note
+    return summary, errs, all_warns
+
+
 def supersede_record(
     assessment_path: Path,
     out_path: Path,
@@ -4402,6 +4628,12 @@ def supersede_record(
     if_updated_at: str | None = None,
     dry_run: bool = False,
     schema_path: Path = DEFAULT_SCHEMA_PATH,
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+    model_source: str | None = None,
+    execution_mode: str | None = None,
+    keep_model_provenance: bool = False,
 ) -> tuple[dict[str, Any], list[str], list[str]]:
     """Mark an assessment superseded and mint a linked v+1 draft."""
     if not dry_run:
@@ -4470,6 +4702,37 @@ def supersede_record(
         eff_new = (new_data.get("judgment") or {}).get("effective_judgment")
         if isinstance(eff_new, dict):
             eff_new["set_by"] = "human-authored"
+
+    extra_warns: list[str] = []
+    new_prov = new_data.get("provenance")
+    if isinstance(new_prov, dict):
+        if not keep_model_provenance:
+            for k in ("model", "reasoning_effort", "model_source", "execution_mode"):
+                if k in new_prov:
+                    new_prov[k] = None
+        if model is not None:
+            new_prov["model"] = model.strip() or None
+        if reasoning_effort is not None:
+            norm_eff, norm_note = _normalize_reasoning_effort(reasoning_effort)
+            new_prov["reasoning_effort"] = norm_eff
+            if norm_note:
+                extra_warns.append(f"{out_path}: {norm_note}")
+        if execution_mode is not None:
+            emode_clean = execution_mode.strip()
+            if emode_clean not in VALID_EXECUTION_MODES:
+                raise ValueError(f"Invalid execution_mode '{execution_mode}'. Allowed: {sorted(VALID_EXECUTION_MODES)}.")
+            new_prov["execution_mode"] = emode_clean
+        if model_source is not None:
+            msrc_clean = model_source.strip()
+            if msrc_clean not in VALID_MODEL_SOURCES:
+                raise ValueError(f"Invalid model_source '{model_source}'. Allowed: {sorted(VALID_MODEL_SOURCES)}.")
+            new_prov["model_source"] = msrc_clean
+        elif (model is not None or reasoning_effort is not None) and new_prov.get("model_source") is None:
+            new_prov["model_source"] = "user-declared"
+        if new_prov.get("author_type") == "human" and model is None and reasoning_effort is None and model_source is None:
+            for k in ("model", "reasoning_effort", "model_source"):
+                if k in new_prov:
+                    new_prov[k] = None
 
     # Clone ACH workpapers to v+1 paths and strip stale human_overrides from new_data
     cloned_wps: list[tuple[Path, Any]] = []
@@ -4546,7 +4809,7 @@ def supersede_record(
         new_data, out_path, schema_path=schema_path, ach_wp_overrides=wp_overrides or None
     )
     all_errors = old_errs + new_errs
-    all_warnings = old_warns + new_warns
+    all_warnings = extra_warns + old_warns + new_warns
     saved = False
     if not all_errors and not dry_run:
         created_files: list[Path] = []
@@ -5512,7 +5775,7 @@ def render_markdown(
             f"**Status:** `{status}` | **Tier:** `{tier}` | **Claim Type:** `{claim['type']}`{clearance_banner}",
             "",
             (
-                "> *Strict blind mode: AI probability, confidence, narrative, ACH cell scores/reasoning, pivotal row hints, local KAC statements, non-ACH AI ratings/framings, Devil's Advocacy, directional links, and skill_chain are hidden until reveal.*"
+                "> *Strict blind mode: AI probability, confidence, narrative, ACH cell scores/reasoning, pivotal row hints, local KAC statements, non-ACH AI ratings/framings, Devil's Advocacy, directional links, model provenance, and skill_chain are hidden until reveal.*"
                 if is_strict
                 else "> *Light blind mode: AI probability, confidence, narrative, and leading hypothesis badges are hidden (cell scores/ratings remain visible for rapid triage). Use default `--blind` for strict unanchored review.*"
             ),
@@ -5955,8 +6218,15 @@ def render_markdown(
         f"author_type=`{prov.get('author_type')}`",
         f"agent_id=`{prov.get('agent_id')}`",
     ]
-    if prov.get("model"):
-        prov_parts.append(f"model=`{prov['model']}`")
+    if not is_strict:
+        if prov.get("model"):
+            prov_parts.append(f"model=`{prov['model']}`")
+        if prov.get("reasoning_effort"):
+            prov_parts.append(f"reasoning_effort=`{prov['reasoning_effort']}`")
+        if prov.get("model_source"):
+            prov_parts.append(f"model_source=`{prov['model_source']}`")
+        if prov.get("execution_mode"):
+            prov_parts.append(f"execution_mode=`{prov['execution_mode']}`")
     if prov.get("prompt_template_hash"):
         prov_parts.append(f"prompt_hash=`{prov['prompt_template_hash']}`")
     if not is_strict:
@@ -5994,6 +6264,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
     paired_ai_errors: list[float] = []
     paired_human_errors: list[float] = []
     by_agent: dict[str, list[float]] = defaultdict(list)
+    by_model: dict[str, list[float]] = defaultdict(list)
     scored_items: list[dict[str, Any]] = []
 
     resolution_breakdown: dict[str, int] = {
@@ -6014,6 +6285,9 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
     proc_by_agent: dict[str, dict[str, int]] = defaultdict(
         lambda: {"reviewed": 0, "amended": 0, "prob_downgraded": 0}
     )
+    proc_by_model: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"reviewed": 0, "amended": 0, "prob_downgraded": 0}
+    )
     proc_by_reviewer: dict[str, dict[str, int]] = defaultdict(
         lambda: {"reviewed": 0, "endorsed": 0, "amended": 0, "rejected": 0, "retracted": 0, "unanchored": 0}
     )
@@ -6025,6 +6299,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
         rec = load_record(p)
         prov = rec.get("provenance") or {}
         agent = prov.get("agent_id", "unknown")
+        model_profile = _model_profile_key(prov)
         claim_type = (rec.get("claim") or {}).get("type", "unknown")
         status = rec.get("status")
         if status == "superseded":
@@ -6052,6 +6327,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
                 se_ai = (p_ai - y) ** 2
                 ai_sq_errors.append(se_ai)
                 by_agent[agent].append(se_ai)
+                by_model[model_profile].append(se_ai)
             if (
                 status != "retracted"
                 and eff_p_val in PHIA_MIDPOINTS
@@ -6068,6 +6344,9 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
                     "assessment_id": rec["assessment_id"],
                     "outcome": outcome,
                     "agent_id": agent,
+                    "model": prov.get("model"),
+                    "reasoning_effort": prov.get("reasoning_effort"),
+                    "model_profile": model_profile,
                 }
                 if se_ai is not None:
                     item["ai_brier"] = round(se_ai, 4)
@@ -6096,9 +6375,11 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
             reviewed_count += 1
             decisions[decision_bucket] += 1
             proc_by_agent[agent]["reviewed"] += 1
+            proc_by_model[model_profile]["reviewed"] += 1
             proc_by_claim_type[claim_type]["reviewed"] += 1
             if decision_bucket == "amended":
                 proc_by_agent[agent]["amended"] += 1
+                proc_by_model[model_profile]["amended"] += 1
                 proc_by_claim_type[claim_type]["amended"] += 1
 
             for rv in substantive_reviews:
@@ -6120,6 +6401,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
                     if PHIA_ORDER[eff_p] < PHIA_ORDER[ai_p]:
                         prob_shifts["downgraded"] += 1
                         proc_by_agent[agent]["prob_downgraded"] += 1
+                        proc_by_model[model_profile]["prob_downgraded"] += 1
                     elif PHIA_ORDER[eff_p] > PHIA_ORDER[ai_p]:
                         prob_shifts["upgraded"] += 1
                     else:
@@ -6178,6 +6460,9 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
         "by_agent": {
             ag: round(sum(vals) / len(vals), 4) for ag, vals in sorted(by_agent.items())
         },
+        "by_model": {
+            mp: round(sum(vals) / len(vals), 4) for mp, vals in sorted(by_model.items())
+        },
         "resolution_breakdown": resolution_breakdown,
         "items": scored_items,
         "process_audit": {
@@ -6189,6 +6474,7 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
             "total_cell_overrides": total_cell_overrides,
             "total_assumption_overrides": total_assumption_overrides,
             "by_agent": {ag: proc_by_agent[ag] for ag in sorted(proc_by_agent)},
+            "by_model": {mp: proc_by_model[mp] for mp in sorted(proc_by_model)},
             "by_reviewer": {rv: proc_by_reviewer[rv] for rv in sorted(proc_by_reviewer)},
             "by_claim_type": {ct: proc_by_claim_type[ct] for ct in sorted(proc_by_claim_type)},
         },
@@ -6249,6 +6535,8 @@ def query_index(
     sort_by: str | None = None,
     refresh: bool = False,
     limit: int = 20,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     """Query index.jsonl (auto-detecting staleness) without hydrating full archives."""
     if not directory.is_dir():
@@ -6257,6 +6545,10 @@ def query_index(
         raise ValueError(f"--limit must be >= 1 (got {limit}).")
     if older_than_days is not None and older_than_days < 0:
         raise ValueError(f"--older-than-days must be >= 0 (got {older_than_days}).")
+    if reasoning_effort is not None and reasoning_effort not in VALID_REASONING_EFFORTS:
+        raise ValueError(
+            f"Invalid --reasoning-effort '{reasoning_effort}'. Allowed: {sorted(VALID_REASONING_EFFORTS)}"
+        )
 
     want_statuses: set[str] = set()
     if status:
@@ -6316,6 +6608,10 @@ def query_index(
         if tier is not None and entry.get("tier") != tier:
             continue
         if differential and entry.get("decision_differential") != differential:
+            continue
+        if model and model.lower() not in str(entry.get("model") or "").lower():
+            continue
+        if reasoning_effort and entry.get("reasoning_effort") != reasoning_effort:
             continue
         if fragile_only and not (entry.get("fragile_assumptions") or []):
             continue
@@ -6528,6 +6824,8 @@ def _cmd_query(args: argparse.Namespace) -> int:
         sort_by=args.sort,
         refresh=args.refresh,
         limit=args.limit,
+        model=args.model,
+        reasoning_effort=args.reasoning_effort,
     )
     if args.format == "table":
         out_lines = [
@@ -6773,6 +7071,31 @@ def _cmd_start_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_stamp_provenance(args: argparse.Namespace) -> int:
+    summary, errs, warns = stamp_provenance_record(
+        Path(args.file),
+        model=args.model,
+        reasoning_effort=args.reasoning_effort,
+        model_source=args.model_source,
+        execution_mode=args.execution_mode,
+        agent_id=args.agent_id,
+        from_env=args.from_env,
+        clear_model=args.clear_model,
+        force=args.force,
+        if_updated_at=args.if_updated_at,
+        dry_run=args.dry_run,
+        schema_path=Path(args.schema),
+    )
+    for w in warns:
+        print(f"WARN: {w}", file=sys.stderr)
+    if errs:
+        for e in errs:
+            print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    _write_stdout_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    return 0
+
+
 def _cmd_supersede(args: argparse.Namespace) -> int:
     summary, errs, warns = supersede_record(
         Path(args.file),
@@ -6784,6 +7107,11 @@ def _cmd_supersede(args: argparse.Namespace) -> int:
         if_updated_at=args.if_updated_at,
         dry_run=args.dry_run,
         schema_path=Path(args.schema),
+        model=args.model,
+        reasoning_effort=args.reasoning_effort,
+        model_source=args.model_source,
+        execution_mode=args.execution_mode,
+        keep_model_provenance=args.keep_model_provenance,
     )
     for w in warns:
         print(f"WARN: {w}", file=sys.stderr)
@@ -6906,6 +7234,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_qry.add_argument("--owner", help="Filter by team_governance.owner.")
     p_qry.add_argument("--tier", type=int, choices=[1, 2, 3], help="Filter by assessment tier.")
     p_qry.add_argument("--differential", choices=["high", "moderate", "low", "none"], help="Filter by decision_differential.")
+    p_qry.add_argument("--model", help="Filter by provenance.model (case-insensitive substring).")
+    p_qry.add_argument("--reasoning-effort", choices=sorted(VALID_REASONING_EFFORTS), help="Filter by provenance.reasoning_effort.")
     p_qry.add_argument("--fragile-only", action="store_true", help="Only return assessments with high-fragility assumptions.")
     p_qry.add_argument("--active-only", action="store_true", help="Exclude superseded, retracted, and rejected records.")
     p_qry.add_argument("--unresolved-only", action="store_true", help="Only return active assessments with no calibration outcome.")
@@ -7000,11 +7330,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_sup.add_argument("--reviewer", required=True, help="Reviewer ID authorising supersession.")
     p_sup.add_argument("--rationale", required=True, help="Reason for minting the new version.")
     p_sup.add_argument("--keep-verified", action="store_true", help="Preserve evidence[].verified_by_human flags in v+1.")
+    p_sup.add_argument("--model", help="Set provenance.model on v+1 (default: cleared unless --keep-model-provenance).")
+    p_sup.add_argument("--reasoning-effort", help="Set provenance.reasoning_effort on v+1 (none|low|medium|high|max; aliases minimal->low, xhigh->max).")
+    p_sup.add_argument("--model-source", choices=sorted(VALID_MODEL_SOURCES), help="Set provenance.model_source on v+1.")
+    p_sup.add_argument("--execution-mode", choices=sorted(VALID_EXECUTION_MODES), help="Set provenance.execution_mode on v+1.")
+    p_sup.add_argument("--keep-model-provenance", action="store_true", help="Preserve v1 model, reasoning_effort, model_source, and execution_mode on v+1.")
     p_sup.add_argument("--force", action="store_true", help="Allow overwriting an existing --out file.")
     p_sup.add_argument("--if-updated-at", help="Optimistic lock: fail if record updated_at/created_at differs.")
     p_sup.add_argument("--dry-run", action="store_true", help="Validate both records without saving.")
     p_sup.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
     p_sup.set_defaults(func=_cmd_supersede)
+
+    p_stamp = sub.add_parser("stamp-provenance", help="Stamp model, reasoning_effort, model_source, execution_mode, or agent_id from CLI flags or ASHLAR_* env vars.")
+    p_stamp.add_argument("file", help="Assessment JSON file.")
+    p_stamp.add_argument("--model", help="Canonical model identifier (overrides ASHLAR_MODEL).")
+    p_stamp.add_argument("--reasoning-effort", help="Reasoning effort level: none|low|medium|high|max (aliases: minimal->low, xhigh->max; overrides ASHLAR_REASONING_EFFORT).")
+    p_stamp.add_argument("--model-source", choices=sorted(VALID_MODEL_SOURCES), help="Provenance capture source (overrides ASHLAR_MODEL_SOURCE; auto-inferred as runtime for env vars or user-declared for CLI flags).")
+    p_stamp.add_argument("--execution-mode", choices=sorted(VALID_EXECUTION_MODES), help="Execution isolation mode (overrides ASHLAR_EXECUTION_MODE).")
+    p_stamp.add_argument("--agent-id", help="Override provenance.agent_id (overrides ASHLAR_AGENT_ID).")
+    p_stamp.add_argument("--no-env", dest="from_env", action="store_false", help="Ignore ASHLAR_* environment variables.")
+    p_stamp.add_argument("--clear-model", action="store_true", help="Clear provenance.model, reasoning_effort, and model_source to null.")
+    p_stamp.add_argument("--force", action="store_true", help="Allow stamping terminal statuses (superseded/retracted).")
+    p_stamp.add_argument("--if-updated-at", help="Optimistic lock: fail if record updated_at/created_at differs.")
+    p_stamp.add_argument("--dry-run", action="store_true", help="Validate without saving.")
+    p_stamp.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_stamp.set_defaults(func=_cmd_stamp_provenance)
 
     p_res = sub.add_parser("resolve", help="Record calibration outcome on an assessment.")
     p_res.add_argument("file", help="Assessment JSON file.")

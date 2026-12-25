@@ -99,7 +99,8 @@ Use these `python scripts/cti_assess.py` subcommands to move an assessment betwe
 | `start-review <file> [--reviewer <id>]` | Moves to `in-review` (optionally logs a `claim-review` entry) | `ai-candidate`, `needs-review`, `deferred` |
 | `review <file> --decision endorse\|amend\|reject\|defer\|retract` | Logs a human review decision and updates `status` (or stays `in-review` if quorum is not yet met). Amending a `collection-gap` requires `--phia` and `--confidence`; `endorse` cannot be used directly on `collection-gap`. | Any non-terminal status (`superseded` and `retracted` are blocked; `rejected` only allows `retract`) |
 | `blast-radius --target <ref> --dir <dir> --flag-needs-review` | Marks active dependent records as `needs-review` | `endorsed`, `amended`, `human-authored`, `in-review` |
-| `supersede <file> --out <new.json> --reviewer <id> --rationale "..."` | Marks the old record `superseded` and creates a linked `v+1` draft | Any non-terminal status (`superseded` and `retracted` are blocked) |
+| `supersede <file> --out <new.json> --reviewer <id> --rationale "..."` | Marks the old record `superseded` and creates a linked `v+1` draft (clears inherited model provenance unless `--keep-model-provenance` or `--model`/`--reasoning-effort`/`--execution-mode` flags are passed) | Any non-terminal status (`superseded` and `retracted` are blocked) |
+| `stamp-provenance <file> [--model ... --reasoning-effort ... --execution-mode ...]` | Deterministically stamps `model`, `reasoning_effort`, `model_source`, `execution_mode`, or `agent_id` from CLI flags or `ASHLAR_*` env vars | Any non-terminal status (`--force` overrides on terminal statuses) |
 | `resolve <file> --outcome confirmed\|falsified\|prevented-by-action\|indeterminate --note "..."` | Records the real-world outcome in `judgment.calibration` for accuracy tracking | Reviewed/active records by default (blocks `ai-candidate`, `in-review`, `rejected`, `retracted`, `collection-gap` unless `--force` is passed) |
 | `serve --dir <dir> [--open]` | Starts the localhost HTML workbench & guided blind-review UI (auto read-only on `examples/` and `tests/fixtures/`) | Directory of assessment JSON files |
 | `export-html <path> --output <out.html>` | Exports a portable, offline single-file HTML snapshot with copyable CLI commands (`--include-snapshots` optional) | Assessment file or directory |
@@ -139,7 +140,7 @@ By default, present `python scripts/cti_assess.py render <file>` (or `--consumer
 | `indicators-signposts` direction & target | Hidden (neutral observables only) | Hidden | Visible (table when tracking fields set) |
 | `collection_gaps[].resolves` cluster-diamond enums | Masked (`[masked-hypothesis]`) | Visible | Visible |
 | `links[]` directional relationships & notes | Masked (`[linked]`, notes hidden) | Visible | Visible |
-| `provenance.skill_chain` | Hidden | Visible | Visible |
+| `provenance.skill_chain`, `model`, `reasoning_effort`, `model_source`, `execution_mode` | Hidden | Visible | Visible |
 
 *(Standalone `challenges` critiques containing only `devils-advocacy` remain visible in `--blind` mode.)*
 
@@ -166,8 +167,8 @@ Run `cti_assess.py recalc-ach <file> --override E1:H1=I --reviewer analyst:name 
 
 ### Review & Accuracy Tracking (`cti_assess.py calibration`)
 
-- **`process_audit` (immediate):** Tracks how often reviewers amend AI calls, move probability or confidence up vs. down, use `--blind` review before sign-off, override cells or assumptions, and differ by agent. Useful even when the real-world outcome is never confirmed.
-- **`outcome_brier` (over time):** Calculates [Brier scores](../REFERENCES.md#brier-score-forecast-calibration) strictly across binary `confirmed` ($y=1$) and `falsified` ($y=0$) outcomes using UK PHIA midpoints:
+- **`process_audit` (immediate):** Tracks how often reviewers amend AI calls, move probability or confidence up vs. down, use `--blind` review before sign-off, override cells or assumptions, and differ by agent (`by_agent`) or model profile (`by_model`, keyed by `model@effort` or `unknown`). Useful even when the real-world outcome is never confirmed.
+- **`outcome_brier` (over time):** Calculates [Brier scores](../REFERENCES.md#brier-score-forecast-calibration) strictly across binary `confirmed` ($y=1$) and `falsified` ($y=0$) outcomes using UK PHIA midpoints (also sliced `by_agent` and `by_model`):
   $$\text{Brier} = \frac{1}{N} \sum_{i=1}^{N} (p_i - y_i)^2$$
   Outcomes marked `prevented-by-action` (self-defeating defensive warnings) or `indeterminate` are tracked separately inside `resolution_breakdown` so they do not distort calibration.
 

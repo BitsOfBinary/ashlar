@@ -176,6 +176,43 @@ class TestBlindAndNeutral(unittest.TestCase):
             self.assertIn("_hydrated_workpaper", l2["sat_artifacts"][0])
             self.assertIn("_hydrated_workpaper_same_as", l2["evidence"][0])
 
+    def test_strict_blind_and_neutral_hide_model_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            p = d / "prov.json"
+            rec = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "worked-example-assessment.json"))
+            rec["provenance"]["model"] = "anthropic/claude-opus-4-6"
+            rec["provenance"]["reasoning_effort"] = "high"
+            rec["provenance"]["model_source"] = "runtime"
+            rec["provenance"]["execution_mode"] = "isolated-subagents"
+            cti_assess.save_json(p, rec)
+
+            strict_md = cti_assess.render_markdown(rec, p, blind=True)
+            light_md = cti_assess.render_markdown(rec, p, blind=True, light_blind=True)
+            full_md = cti_assess.render_markdown(rec, p, blind=False)
+            consumer_md = cti_assess.render_markdown(rec, p, consumer=True)
+
+            for token in ("anthropic/claude-opus-4-6", "reasoning_effort=", "model_source=", "execution_mode="):
+                self.assertNotIn(token, strict_md)
+                self.assertIn(token, light_md)
+                self.assertIn(token, full_md)
+                self.assertIn(token, consumer_md)
+
+            # None values are never rendered
+            rec_null = copy.deepcopy(rec)
+            for k in ("model", "reasoning_effort", "model_source", "execution_mode"):
+                rec_null["provenance"][k] = None
+            full_null = cti_assess.render_markdown(rec_null, p, blind=False)
+            for token in ("model=", "reasoning_effort=", "model_source=", "execution_mode="):
+                self.assertNotIn(token, full_null)
+
+            # --neutral strips model provenance at L1 and L2
+            l1_n = cti_assess.build_l1_projection(rec, neutral=True)
+            l2_n = cti_assess.build_l2_projection(rec, p, neutral=True)
+            for proj in (l1_n, l2_n):
+                for k in ("model", "reasoning_effort", "model_source", "execution_mode"):
+                    self.assertNotIn(k, proj["provenance"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -789,7 +789,23 @@
           "minLength": 1
         },
         "model": {
-          "type": ["string", "null"]
+          "type": ["string", "null"],
+          "description": "Canonical model identifier (e.g., 'anthropic/claude-opus-4-6', 'google/gemini-2.5-pro') when known from runtime or user declaration; leave null when unknown (never guess or use generic placeholders like 'subagent')."
+        },
+        "reasoning_effort": {
+          "type": ["string", "null"],
+          "enum": ["none", "low", "medium", "high", "max", null],
+          "description": "Normalized reasoning/thinking effort level (map minimal -> low and xhigh -> max). Leave null when unknown."
+        },
+        "model_source": {
+          "type": ["string", "null"],
+          "enum": ["runtime", "user-declared", "self-reported", null],
+          "description": "How provenance.model and reasoning_effort were captured: runtime (env/hook/API wrapper), user-declared, or self-reported by the agent."
+        },
+        "execution_mode": {
+          "type": ["string", "null"],
+          "enum": ["isolated-subagents", "single-context", "api-pipeline", "human-only", null],
+          "description": "Execution isolation posture used to draft the assessment."
         },
         "prompt_or_workflow_ref": {
           "type": ["string", "null"],

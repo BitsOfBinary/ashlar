@@ -356,6 +356,94 @@ class TestValidationHardening(unittest.TestCase):
         proj = cti_assess.build_l2_projection(vis_rec, p, neutral=True)
         self.assertEqual(proj["evidence"][0]["tlp"], "TLP:AMBER")
 
+    def test_model_provenance_schema_stdlib_and_hygiene_warnings(self) -> None:
+        base = cti_assess.load_record(FIXTURES_DIR / "worked-example-assessment.json")
+        p = FIXTURES_DIR / "worked-example-assessment.json"
+
+        # 1. Valid optional model-provenance fields pass both jsonschema and stdlib fallback
+        good = copy.deepcopy(base)
+        good["provenance"]["model"] = "anthropic/claude-opus-4-6"
+        good["provenance"]["reasoning_effort"] = "high"
+        good["provenance"]["model_source"] = "runtime"
+        good["provenance"]["execution_mode"] = "isolated-subagents"
+        errs_js, warns_js = cti_assess.validate_record(good, p)
+        self.assertEqual(errs_js, [], errs_js)
+        self.assertFalse(any("provenance." in w for w in warns_js), warns_js)
+
+        with unittest.mock.patch.object(cti_assess, "jsonschema", None):
+            errs_std, warns_std = cti_assess.validate_record(good, p)
+            self.assertEqual(errs_std, [], errs_std)
+            self.assertFalse(any("provenance." in w for w in warns_std), warns_std)
+
+        # 2. Invalid enums rejected in both jsonschema and stdlib validator
+        for field, bad_val in (
+            ("reasoning_effort", "turbo"),
+            ("model_source", "guessed"),
+            ("execution_mode", "magic"),
+        ):
+            bad = copy.deepcopy(good)
+            bad["provenance"][field] = bad_val
+            errs_b, _ = cti_assess.validate_record(bad, p)
+            self.assertTrue(errs_b, f"Expected error for {field}={bad_val}")
+            with unittest.mock.patch.object(cti_assess, "jsonschema", None):
+                errs_bs, _ = cti_assess.validate_record(bad, p)
+                self.assertTrue(errs_bs, f"Expected stdlib error for {field}={bad_val}")
+
+        # 3. Soft warnings for placeholder model strings (must not trigger on real/fixture names)
+        for placeholder in ("subagent", "subagent-r2", "llm", "auto", "unknown"):
+            ph = copy.deepcopy(base)
+            ph["provenance"]["model"] = placeholder
+            errs_ph, warns_ph = cti_assess.validate_record(ph, p)
+            self.assertEqual(errs_ph, [], errs_ph)
+            self.assertTrue(any("generic placeholder" in w for w in warns_ph), (placeholder, warns_ph))
+
+        for real_name in ("example-llm-model-id", "example-reasoning-model-2026", "anthropic/claude-opus-4-6"):
+            rn = copy.deepcopy(base)
+            rn["provenance"]["model"] = real_name
+            rn["provenance"]["reasoning_effort"] = None
+            rn["provenance"]["model_source"] = None
+            rn["provenance"]["execution_mode"] = None
+            _, warns_rn = cti_assess.validate_record(rn, p)
+            self.assertFalse(any("generic placeholder" in w for w in warns_rn), (real_name, warns_rn))
+
+        # 4. null model on ai-candidate emits no model-provenance warnings
+        null_rec = copy.deepcopy(base)
+        null_rec["provenance"]["model"] = None
+        null_rec["provenance"]["reasoning_effort"] = None
+        null_rec["provenance"]["model_source"] = None
+        null_rec["provenance"]["execution_mode"] = None
+        errs_n, warns_n = cti_assess.validate_record(null_rec, p)
+        self.assertEqual(errs_n, [], errs_n)
+        self.assertFalse(
+            any("placeholder" in w or "human-only" in w or "model_source" in w for w in warns_n),
+            warns_n,
+        )
+
+        # 5. Inconsistent combos emit soft warnings
+        hum = copy.deepcopy(base)
+        hum["status"] = "human-authored"
+        hum["provenance"]["author_type"] = "human"
+        hum["provenance"]["model"] = "anthropic/claude-opus-4-6"
+        hum["provenance"]["reasoning_effort"] = "high"
+        hum["judgment"]["ai_judgment"] = None
+        hum["judgment"]["effective_judgment"]["set_by"] = "human-authored"
+        errs_h, warns_h = cti_assess.validate_record(hum, p)
+        self.assertEqual(errs_h, [], errs_h)
+        self.assertTrue(any("human-authored records" in w for w in warns_h), warns_h)
+
+        ai_hm = copy.deepcopy(base)
+        ai_hm["provenance"]["author_type"] = "ai"
+        ai_hm["provenance"]["execution_mode"] = "human-only"
+        _, warns_hm = cti_assess.validate_record(ai_hm, p)
+        self.assertTrue(any("human-only" in w for w in warns_hm), warns_hm)
+
+        ms_only = copy.deepcopy(base)
+        ms_only["provenance"]["model"] = None
+        ms_only["provenance"]["reasoning_effort"] = None
+        ms_only["provenance"]["model_source"] = "runtime"
+        _, warns_ms = cti_assess.validate_record(ms_only, p)
+        self.assertTrue(any("model_source='runtime'" in w for w in warns_ms), warns_ms)
+
 
 if __name__ == "__main__":
     unittest.main()

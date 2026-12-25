@@ -88,6 +88,24 @@ class TestStixExport(unittest.TestCase):
         report = next(o for o in bundle["objects"] if o["type"] == "report")
         self.assertNotIn("confidence", report)
 
+    def test_stix_export_preserves_model_provenance_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "prov.json"
+            rec = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "team-governed-resolved.json"))
+            rec["provenance"]["model"] = "anthropic/claude-opus-4-6"
+            rec["provenance"]["reasoning_effort"] = "high"
+            rec["provenance"]["model_source"] = "runtime"
+            rec["provenance"]["execution_mode"] = "isolated-subagents"
+            cti_assess.save_json(p, rec)
+            bundle = cti_assess.export_stix_bundle(p)
+        ext_def_id = next(o["id"] for o in bundle["objects"] if o["type"] == "extension-definition")
+        report = next(o for o in bundle["objects"] if o["type"] == "report")
+        ext_prov = report["extensions"][ext_def_id]["provenance"]
+        self.assertEqual(ext_prov["model"], "anthropic/claude-opus-4-6")
+        self.assertEqual(ext_prov["reasoning_effort"], "high")
+        self.assertEqual(ext_prov["model_source"], "runtime")
+        self.assertEqual(ext_prov["execution_mode"], "isolated-subagents")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -209,7 +209,7 @@ python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json -
 
 </details>
 
-Run `python scripts/cti_assess.py --help` to see all available subcommands (including lifecycle commands `start-review`, `supersede`, `resolve`, and `recalc-ach`).
+Run `python scripts/cti_assess.py --help` to see all available subcommands (including lifecycle commands `start-review`, `supersede`, `stamp-provenance`, `resolve`, and `recalc-ach`).
 
 ---
 

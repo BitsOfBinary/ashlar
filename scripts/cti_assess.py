@@ -253,6 +253,8 @@ def parse_runtime_model_string(raw: str | None) -> tuple[str | None, str | None]
         elif low.startswith("gpt-") or low in {"o1", "o3", "o4"} or low.startswith(("o1-", "o3-", "o4-")):
             base = f"openai/{base}"
     return base, effort
+
+
 VALID_DIFFERENTIALS = {"high", "moderate", "low", "none"}
 VALID_PRIORITIES = {"high", "medium", "low"}
 VALID_LINK_RELATIONSHIPS = {
@@ -4603,8 +4605,10 @@ def _run_stamp_provenance_from_hook(schema_path: Path) -> int:
         return 0
 
     try:
-        tc = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
-        args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+        tc_raw = payload.get("toolCall")
+        tc: dict[str, Any] = tc_raw if isinstance(tc_raw, dict) else {}
+        args_raw = tc.get("args")
+        args: dict[str, Any] = args_raw if isinstance(args_raw, dict) else {}
         raw_path: str | None = None
         for key in ("Path", "path", "TargetFile", "file_path"):
             val = args.get(key)
@@ -5002,7 +5006,8 @@ def stamp_provenance_batch(
         aid = rec.get("assessment_id")
         ver = int(rec.get("version", 1))
         status = rec.get("status")
-        prov = rec.get("provenance") if isinstance(rec.get("provenance"), dict) else {}
+        prov_raw = rec.get("provenance")
+        prov: dict[str, Any] = prov_raw if isinstance(prov_raw, dict) else {}
 
         if status in TERMINAL_STATUSES and not force:
             skipped.append({

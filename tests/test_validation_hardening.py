@@ -7,6 +7,7 @@ import copy
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent

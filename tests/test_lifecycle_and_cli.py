@@ -848,7 +848,7 @@ class TestLifecycleAndCli(unittest.TestCase):
                 self.assertTrue(s_ph["saved"])
                 self.assertEqual(s_ph["provenance"]["model"], "google/gemini-4-neon")
 
-                s_keep, e_keep, _ = cti_assess.stamp_provenance_record(p_keep, from_runtime=True, transcript_path=tr_single)
+                _, e_keep, _ = cti_assess.stamp_provenance_record(p_keep, from_runtime=True, transcript_path=tr_single)
                 self.assertEqual(e_keep, [])
                 self.assertEqual(cti_assess.load_record(p_keep)["provenance"]["model"], "anthropic/claude-opus-4-6")
                 self.assertEqual(cti_assess.load_record(p_keep)["provenance"]["execution_mode"], "single-context")

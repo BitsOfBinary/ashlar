@@ -240,7 +240,8 @@ def _compute_source_breakdown(data: dict[str, Any]) -> dict[str, Any]:
     for ev in data.get("evidence") or []:
         if not isinstance(ev, dict):
             continue
-        sg = ev.get("source_grading") if isinstance(ev.get("source_grading"), dict) else {}
+        sg_raw = ev.get("source_grading")
+        sg: dict[str, Any] = sg_raw if isinstance(sg_raw, dict) else {}
         if sg.get("derived_from"):
             derived += 1
         if ev.get("observation_kind") == "baseline-context":
@@ -325,7 +326,8 @@ def build_ui_assessment_payload(
     needs_blind_gate = status in UNREVIEWED_GATE_STATUSES
     default_blind_view = "light-blind" if ver_profile == "lightweight" else "strict-blind"
 
-    tg = data.get("team_governance") if isinstance(data.get("team_governance"), dict) else {}
+    tg_raw = data.get("team_governance")
+    tg: dict[str, Any] = tg_raw if isinstance(tg_raw, dict) else {}
     req_reviewers = tg.get("required_reviewers")
     quorum_required = (
         int(req_reviewers)
@@ -990,7 +992,8 @@ def _detect_tlp_warning(
     flagged: list[str] = []
     for p, rec in source_pairs:
         aid = str(rec.get("assessment_id") or p.name)
-        tg = rec.get("team_governance") if isinstance(rec.get("team_governance"), dict) else {}
+        tg_raw = rec.get("team_governance")
+        tg: dict[str, Any] = tg_raw if isinstance(tg_raw, dict) else {}
         clr = str(tg.get("dissemination_clearance") or "")
         reasons: list[str] = []
         if clr in SENSITIVE_CLEARANCES:
@@ -1207,10 +1210,6 @@ def export_workspace_html(
     return html, stats
 
 
-def _compute_client_blast_hint(directory: Path, target: str) -> dict[str, Any]:
-    return cti_assess.compute_blast_radius(directory, target, flag_needs_review=False)
-
-
 def _make_handler(ctx: dict[str, Any]) -> type[http.server.BaseHTTPRequestHandler]:
     directory: Path = ctx["directory"]
     schema_path: Path = ctx["schema_path"]
@@ -1418,7 +1417,7 @@ def _make_handler(ctx: dict[str, Any]) -> type[http.server.BaseHTTPRequestHandle
                 if m_snap:
                     aid = urllib.parse.unquote(m_snap.group(1))
                     ev_id = urllib.parse.unquote(m_snap.group(2))
-                    ver = self._parse_version_param((qs.get("version") or [None])[0])
+                    ver = self._parse_version_param(qs.get("version", [""])[0])
                     allow_unver = ((qs.get("allow_unverified") or ["false"])[0]).lower() == "true"
                     p, rec = self._find_cached(aid, ver)
                     snap = _hydrate_single_snapshot(rec, p, ev_id, allow_unverified=allow_unver)
@@ -1429,7 +1428,7 @@ def _make_handler(ctx: dict[str, Any]) -> type[http.server.BaseHTTPRequestHandle
                 m_stix = re.fullmatch(r"/api/assessments/([^/]+)/stix", path)
                 if m_stix:
                     aid = urllib.parse.unquote(m_stix.group(1))
-                    ver = self._parse_version_param((qs.get("version") or [None])[0])
+                    ver = self._parse_version_param(qs.get("version", [""])[0])
                     p, rec = self._find_cached(aid, ver)
                     bundle = cti_assess.export_stix_bundle(p)
                     safe_stem = _sanitize_download_stem(aid)
@@ -1444,7 +1443,7 @@ def _make_handler(ctx: dict[str, Any]) -> type[http.server.BaseHTTPRequestHandle
                 m_asm = re.fullmatch(r"/api/assessments/([^/]+)", path)
                 if m_asm:
                     aid = urllib.parse.unquote(m_asm.group(1))
-                    ver = self._parse_version_param((qs.get("version") or [None])[0])
+                    ver = self._parse_version_param(qs.get("version", [""])[0])
                     p, rec = self._find_cached(aid, ver)
                     # Transparent by default so analysts can read, learn, and weigh in;
                     # opt into ?view=strict-blind or ?view=light-blind for unanchored review.
@@ -1889,7 +1888,8 @@ def serve_workspace(
         allow_non_loopback=allow_non_loopback,
         schema_path=schema_path,
     )
-    bound_host, bound_port = server.server_address[:2]
+    raw_host, bound_port = server.server_address[:2]
+    bound_host = raw_host.decode("utf-8", errors="replace") if isinstance(raw_host, (bytes, bytearray)) else str(raw_host)
     url = f"http://{bound_host}:{bound_port}/"
     mode_desc = "READ-ONLY" if ctx["read_only"] else "LIVE READ/WRITE"
     if ctx["protected_dir"] and ctx["read_only"]:

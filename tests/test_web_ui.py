@@ -66,7 +66,8 @@ class _ServerTestBase(unittest.TestCase):
             read_only=read_only,
             allow_writes=allow_writes,
         )
-        host, port = srv.server_address[:2]
+        raw_host, port = srv.server_address[:2]
+        host = raw_host.decode("utf-8", errors="replace") if isinstance(raw_host, (bytes, bytearray)) else str(raw_host)
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         self.addCleanup(srv.server_close)
@@ -439,6 +440,7 @@ class TestExportHtml(unittest.TestCase):
             html_no = out_no_snap.read_text(encoding="utf-8")
             m = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_no, re.S)
             self.assertIsNotNone(m)
+            assert m is not None
             bundle_no = json.loads(m.group(1))
             self.assertNotIn("snapshots", bundle_no["records"]["ASM-2026-002@v1"])
 
@@ -447,6 +449,7 @@ class TestExportHtml(unittest.TestCase):
             html_yes = out_with_snap.read_text(encoding="utf-8")
             m2 = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_yes, re.S)
             self.assertIsNotNone(m2)
+            assert m2 is not None
             bundle_yes = json.loads(m2.group(1))
             self.assertIn("E1", bundle_yes["records"]["ASM-2026-002@v1"]["snapshots"])
 
@@ -467,6 +470,7 @@ class TestExportHtml(unittest.TestCase):
             html = out_html.read_text(encoding="utf-8")
             m = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html, re.S)
             self.assertIsNotNone(m)
+            assert m is not None
             raw_json_slice = m.group(1)
             self.assertNotIn("</script>", raw_json_slice.lower())
             parsed = json.loads(raw_json_slice)
@@ -614,7 +618,7 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
                 return sd, su, {"X-Ashlar-Token": sc["csrf_token"]}
 
             # 1) Default supersede clears model provenance on v2
-            sd1, su1, sh1 = _make_sup_dir("sup_clear")
+            _, su1, sh1 = _make_sup_dir("sup_clear")
             c1, _, r1 = _http_request(
                 su1, "POST", "/api/assessments/ASM-2026-006/supersede",
                 body={"reviewer": "analyst:t", "rationale": "Default supersede clears provenance."},
@@ -626,7 +630,7 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
                 self.assertIsNone(v2_1["provenance"][k])
 
             # 2) keep_model_provenance=True preserves all 4 fields
-            sd2, su2, sh2 = _make_sup_dir("sup_keep")
+            _, su2, sh2 = _make_sup_dir("sup_keep")
             c2, _, r2 = _http_request(
                 su2, "POST", "/api/assessments/ASM-2026-006/supersede",
                 body={"reviewer": "analyst:t", "rationale": "Keep provenance.", "keep_model_provenance": True},
@@ -640,7 +644,7 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
             self.assertEqual(v2_2["provenance"]["execution_mode"], "isolated-subagents")
 
             # 3) Explicit model/reasoning_effort overrides set them on v2
-            sd3, su3, sh3 = _make_sup_dir("sup_ovr")
+            _, su3, sh3 = _make_sup_dir("sup_ovr")
             c3, _, r3 = _http_request(
                 su3, "POST", "/api/assessments/ASM-2026-006/supersede",
                 body={
@@ -710,6 +714,7 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
             exported = out_html.read_text(encoding="utf-8")
             m = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', exported, re.S)
             self.assertIsNotNone(m)
+            assert m is not None
             bundle = json.loads(m.group(1))
             ws_item = bundle["workspace"]["items"][0]
             self.assertEqual(ws_item["model"], "anthropic/claude-opus-4-6")
@@ -1001,6 +1006,7 @@ class TestBlindParityAndScopedExports(_ServerTestBase):
             self.assertIn("connect-src 'none'", html_act)
             m_boot = re.search(r"window\.__ASHLAR_BOOT__\s*=\s*(\{.*?\});", html_act, re.S)
             self.assertIsNotNone(m_boot)
+            assert m_boot is not None
             boot = json.loads(m_boot.group(1))
             self.assertIn("TLP:AMBER", boot["tlp_warning"])
 
@@ -1008,6 +1014,7 @@ class TestBlindParityAndScopedExports(_ServerTestBase):
             html_con, stats_con = ashlar_web.export_workspace_html(work, active_only=True, views=("consumer",))
             self.assertEqual(stats_con["views"], ["consumer"])
             m_con = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_con, re.S)
+            assert m_con is not None
             b_con = json.loads(m_con.group(1))
             self.assertEqual(list(b_con["records"]["ASM-2026-006@v1"]["views"].keys()), ["consumer"])
 
@@ -1015,6 +1022,7 @@ class TestBlindParityAndScopedExports(_ServerTestBase):
             html_bl, stats_bl = ashlar_web.export_workspace_html(work, active_only=True, views=("strict-blind", "light-blind"))
             self.assertEqual(set(stats_bl["views"]), {"strict-blind", "light-blind"})
             m_bl = re.search(r'<script id="ashlar-static-bundle" type="application/json">(.*?)</script>', html_bl, re.S)
+            assert m_bl is not None
             b_bl = json.loads(m_bl.group(1))
             self.assertNotIn("full", b_bl["records"]["ASM-2026-006@v1"]["views"])
             self.assertNotIn("claim_statement", b_bl["workspace"]["items"][0])
@@ -1110,6 +1118,7 @@ function plainPhia(id) { return id || 'Not assigned'; }
         for fname in ("quoteArg", "parseTargetToken", "localBlast", "computeBlindAgreement", "shouldShowEvidenceChecks", "shouldShowKacChecks"):
             m_fn = re.search(rf"(function {fname}\([\s\S]*?\n  \}})", main_js)
             self.assertIsNotNone(m_fn, f"Could not extract {fname}")
+            assert m_fn is not None
             harness += "\n" + m_fn.group(1) + "\n"
 
         harness += r"""

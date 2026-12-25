@@ -287,7 +287,7 @@ Composable skills in open `SKILL.md` format (Antigravity, Claude Code, Codex, Ge
 
 | Document / Path | Purpose |
 | :--- | :--- |
-| [AGENTS.md](AGENTS.md) | Thin workspace routing file telling AI agents to trigger `cti-assess`, save drafts to `assessments/` (gitignored via [.gitignore](.gitignore)), scope terse prompts, and present `--blind` briefs first |
+| [AGENTS.md](AGENTS.md) | Thin workspace routing file telling AI agents to trigger `cti-assess`, save drafts to `assessments/` (gitignored via [.gitignore](.gitignore)), scope terse prompts, and present transparent briefs by default (with optional `--blind` review) |
 | [docs/tradecraft.md](docs/tradecraft.md) | How Ashlar builds on existing CTI standards (STIX, TIPs, Diamond Model, SATs, PROV, PHIA, ICD 203/206) and what gaps it fills |
 | [docs/methodology.md](docs/methodology.md) | Human analyst & governance guide: lifecycle states, blind review, tier-proportional verification, calibration, and UK PHIA scales |
 | [docs/schema.md](docs/schema.md) | Field-by-field guide to the JSON format, SAT artefact types, snapshots, and platform URI conventions |

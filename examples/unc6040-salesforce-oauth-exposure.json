@@ -1,0 +1,218 @@
+{
+  "schema_version": "0.1.0",
+  "assessment_id": "ASM-2026-007",
+  "version": 1,
+  "status": "ai-candidate",
+  "tier": 2,
+  "created_at": "2026-01-15T11:00:00Z",
+  "updated_at": null,
+  "modules_enabled": [
+    "source-grading",
+    "structured-reasoning"
+  ],
+  "claim": {
+    "type": "exposure",
+    "statement": "Connected App OAuth allow-listing and Data Loader IP/session controls outperform patch-waiting on UNC6040.",
+    "narrative": "GTIG reports that UNC6040 uses IT-helpdesk vishing to trick employees into authorizing malicious Salesforce OAuth Connected Apps—initially modified Data Loader apps and later custom exfiltration tools [E1]—without exploiting native Salesforce software flaws [E2]. Because default Salesforce tenants permit user-approved Connected App OAuth flows unless explicitly restricted by administrators [E3], waiting for software patches leaves the observed social-engineering entry vector open. Prioritizing Connected App allow-listing and Data Loader IP/session limits directly addresses this exposure independently of unresolved UNC6040-to-UNC6240 clustering, though single-vendor GTIG reporting and unverified local tenant configuration keep confidence low.",
+    "scope": "Enterprise Salesforce SaaS Connected App OAuth and Data Loader hardening",
+    "timeframe": "2026-Q1 to 2026-Q2",
+    "question": "Should enterprise Salesforce administrators prioritize Connected App OAuth allow-listing and Data Loader IP/session restrictions over waiting for Salesforce software patches to mitigate UNC6040-style vishing intrusions?"
+  },
+  "decision_context": {
+    "consumers": [
+      "detection-engineering",
+      "incident-response"
+    ],
+    "requirement_ids": [
+      "PIR-01",
+      "PIR-02"
+    ],
+    "decision_at_stake": "Decide whether enterprise Salesforce administrators and IR teams should prioritize Connected App OAuth allow-listing and Data Loader IP/session restrictions over waiting for Salesforce software patches.",
+    "decision_differential": "high",
+    "if_leading_holds": "Enforce Salesforce Connected App OAuth allow-listing, restrict Data Loader IP and session access, and deploy anomalous bulk-query alerting immediately.",
+    "if_alternative_holds": "Prioritize Salesforce software CVE monitoring and patch queues while retaining existing self-service Connected App OAuth defaults."
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/cost-of-a-call-voice-phishing-data-extortion",
+      "summary": "GTIG reports UNC6040 conducts IT-helpdesk vishing to trick users into authorizing malicious Salesforce OAuth Connected Apps, including modified Data Loader apps ('My Ticket Portal') and custom bulk-exfiltration tools.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-004-E1.json",
+      "content_hash": "sha256:766f981ab0c6db63f6edab9b85f0adc6a77e96632ad83163ea79e46f740c4a8d",
+      "captured_at": "2026-01-15T10:15:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Primary GTIG incident-response reporting; reuses shared local snapshot ASM-2026-004-E1.json."
+      }
+    },
+    {
+      "id": "E2",
+      "source_ref": "https://cloud.google.com/blog/topics/threat-intelligence/unc6040-proactive-hardening-recommendations",
+      "summary": "Companion GTIG hardening guidance confirms UNC6040 exploited zero native Salesforce software flaws and details Connected App OAuth allow-listing alongside Data Loader IP and session restrictions.",
+      "observation_kind": "osint-report",
+      "source_group": "GTIG",
+      "snapshot_ref": "snapshots/ASM-2026-004-E1.json",
+      "content_hash": "sha256:766f981ab0c6db63f6edab9b85f0adc6a77e96632ad83163ea79e46f740c4a8d",
+      "captured_at": "2026-01-15T10:15:00Z",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "primary",
+        "admiralty_grade": {
+          "reliability": "B",
+          "credibility": 2,
+          "code": "B2"
+        },
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Companion GTIG hardening guidance from same vendor group (GTIG); reuses shared snapshot ASM-2026-004-E1.json."
+      }
+    },
+    {
+      "id": "E3",
+      "source_ref": "internal://telemetry/salesforce-oauth-policy-baseline",
+      "summary": "Illustrative internal baseline notes that default Salesforce tenants allow user-approved Connected App OAuth flows unless explicitly restricted by administrator allow-listing.",
+      "observation_kind": "baseline-context",
+      "verified_by_human": false,
+      "source_grading": {
+        "simple_grade": "unverified",
+        "admiralty_grade": {
+          "reliability": "C",
+          "credibility": 3,
+          "code": "C3"
+        },
+        "derived_from": [],
+        "deception_risk": "low",
+        "notes": "Illustrative internal tenant-policy baseline (excluded from unique_source_count); verify live Salesforce Connected App settings."
+      }
+    }
+  ],
+  "judgment": {
+    "ai_judgment": {
+      "estimative_probability": "highly-likely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "GTIG reporting establishes that UNC6040 relies on user-approved OAuth Connected Apps rather than native Salesforce flaws [E1, E2], giving allow-listing and Data Loader IP/session controls strong mitigation leverage. Confidence stays low because external evidence rests on a single vendor publisher (unique_source_count=1, GTIG) and local tenant OAuth configuration [E3] is unverified."
+    },
+    "effective_judgment": {
+      "estimative_probability": "highly-likely",
+      "analytic_confidence": "low",
+      "confidence_rationale": "GTIG reporting establishes that UNC6040 relies on user-approved OAuth Connected Apps rather than native Salesforce flaws [E1, E2], giving allow-listing and Data Loader IP/session controls strong mitigation leverage. Confidence stays low because external evidence rests on a single vendor publisher (unique_source_count=1, GTIG) and local tenant OAuth configuration [E3] is unverified.",
+      "set_by": "ai-unreviewed"
+    }
+  },
+  "provenance": {
+    "author_type": "ai",
+    "agent_id": "ashlar:cti-assess:v0.1.0",
+    "model": null,
+    "reasoning_effort": null,
+    "model_source": null,
+    "execution_mode": null,
+    "skill_chain": [
+      "quality-of-info",
+      "kac",
+      "indicators-signposts"
+    ],
+    "routing_rationale": "Tier 2 source-intake fan-out companion to ASM-2026-004 focused on Salesforce OAuth exposure. Ran quality-of-info (single-vendor GTIG OSINT), kac (SaaS-flaw pivot and tenant default premises), and indicators-signposts (monitoring A1 and tenant posture). Skipped ACH, Diamond, and chronology because mitigation priority holds independently of UNC6040-UNC6240 clustering.",
+    "input_refs": [
+      "snapshots/ASM-2026-004-E1.json"
+    ]
+  },
+  "sat_artifacts": [
+    {
+      "technique": "quality-of-info",
+      "artifact_id": "QOI1",
+      "executed_by": "skill:cti-sat-quality-of-info",
+      "overall_quality": "moderate",
+      "source_assessments": [
+        {
+          "evidence_ref": "E1",
+          "grade_summary": "primary / B2",
+          "note": "First-hand GTIG IR blog with local snapshot backing documenting UNC6040 OAuth vishing TTPs."
+        },
+        {
+          "evidence_ref": "E2",
+          "grade_summary": "primary / B2",
+          "note": "Companion GTIG hardening blog from the same vendor group noting zero native Salesforce flaws exploited."
+        },
+        {
+          "evidence_ref": "E3",
+          "grade_summary": "unverified / C3",
+          "note": "Illustrative internal baseline regarding default Salesforce Connected App OAuth permissions; live tenant posture unverified."
+        }
+      ],
+      "corroboration_gaps": [
+        "All external incident reporting (E1, E2) originates from a single vendor publisher (GTIG); public OSINT corroboration check identified no independent secondary vendor IR telemetry as of capture.",
+        "Actual enterprise Salesforce Connected App OAuth allow-listing and Data Loader IP/session configuration (E3) have not been verified via live tenant audit."
+      ],
+      "circularity_flags": [],
+      "deception_flags": []
+    },
+    {
+      "technique": "kac",
+      "artifact_id": "KAC1",
+      "executed_by": "skill:cti-sat-kac",
+      "assumptions": [
+        {
+          "id": "A1",
+          "statement": "UNC6040-style operators rely on OAuth consent, not unpatched SaaS flaws.",
+          "fragility": "high",
+          "status": "unverified",
+          "impact_if_wrong": "If operators pivot to unpatched Salesforce vulnerabilities, Connected App allow-listing alone will not block intrusion and emergency patching becomes equally or more urgent."
+        },
+        {
+          "id": "A2",
+          "statement": "Enterprise Salesforce tenants currently permit user-approved Connected App OAuth flows without administrator allow-listing.",
+          "fragility": "medium",
+          "status": "unverified",
+          "impact_if_wrong": "If Connected App allow-listing and Data Loader IP/session restrictions are already enforced across all production tenants, immediate configuration changes drop to verification and alerting."
+        }
+      ]
+    },
+    {
+      "technique": "indicators-signposts",
+      "artifact_id": "SIG1",
+      "executed_by": "skill:cti-sat-indicators-signposts",
+      "signposts": [
+        {
+          "id": "S1",
+          "observable": "Independent IR or vendor advisory within 90 days documents additional Salesforce vishing intrusions abusing user-approved OAuth Connected Apps with zero software CVEs.",
+          "direction": "strengthens",
+          "target_hypothesis_id": null,
+          "query_or_monitor_ref": null
+        },
+        {
+          "id": "S2",
+          "observable": "Internal Salesforce configuration audit within 30 days confirms Connected App allow-listing and Data Loader IP/session limits are already active across production tenants.",
+          "direction": "weakens",
+          "target_hypothesis_id": null,
+          "query_or_monitor_ref": null
+        },
+        {
+          "id": "S3",
+          "observable": "Vendor advisory or IR telemetry within 90 days confirms UNC6040-linked intrusions exploiting an unpatched Salesforce platform CVE to bypass Connected App OAuth controls.",
+          "direction": "invalidates",
+          "target_hypothesis_id": "A1",
+          "query_or_monitor_ref": null
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "relationship": "refines",
+      "target_type": "assessment",
+      "target_id": "ASM-2026-004",
+      "note": "Assesses actionable Salesforce OAuth hardening exposure from the shared GTIG source pack independently of unresolved cluster-merge gaps."
+    }
+  ],
+  "reviews": []
+}

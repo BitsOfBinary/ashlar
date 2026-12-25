@@ -23,6 +23,9 @@
       "detection-engineering",
       "incident-response"
     ],
+    "requirement_ids": [
+      "PIR-01"
+    ],
     "decision_at_stake": "Allocate Q1-Q2 sprint capacity between narrow BRICKSTORM/GRIMBOLT binary IOC/YARA signatures versus broad appliance/vCenter/ESXi hardening and Ghost-NIC behavioral hunting.",
     "decision_differential": "high",
     "if_leading_holds": "Prioritize ESXi Ghost-NIC/SPA telemetry, vCenter hardening, vami-httpd masquerade checks, and indicator scanners; treat malware IOCs as secondary tripwires.",

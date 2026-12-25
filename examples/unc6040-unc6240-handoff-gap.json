@@ -24,6 +24,9 @@
       "threat-intel-platform",
       "detection-engineering"
     ],
+    "requirement_ids": [
+      "PIR-02"
+    ],
     "decision_at_stake": "Determine whether to merge UNC6040 and UNC6240 into one TIP actor profile and unified IR/detection workflow, or track separately as an access-broker-to-extortion handoff.",
     "decision_differential": "high",
     "if_leading_holds": "Track UNC6040 and UNC6240 separately; add delayed extortion readiness, brand-agnostic DLS monitoring, and broker-handoff hunting.",

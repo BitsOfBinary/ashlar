@@ -52,7 +52,7 @@ cti-assess = "cti_assess:main"
 
 [tool.setuptools]
 package-dir = { "" = "scripts", "ashlar_schema" = "schema" }
-py-modules = ["cti_assess"]
+py-modules = ["cti_assess", "ashlar_web"]
 packages = ["ashlar_schema"]
 
 [tool.setuptools.package-data]

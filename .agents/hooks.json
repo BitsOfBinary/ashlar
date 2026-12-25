@@ -1,0 +1,16 @@
+{
+  "ashlar-runtime-provenance": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python ../scripts/cti_assess.py stamp-provenance --from-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

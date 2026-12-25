@@ -4,7 +4,7 @@
 Stdlib-first Python 3.10+ utility. Uses `jsonschema` when installed,
 with pure-stdlib fallbacks for JSON assessments and core checks.
 
-Subcommands (16):
+Subcommands (18):
     validate         Validate assessments against schema, [E#] grounding, snapshots, and SAT maths.
     recalc-ach       Deterministically compute ACH scores, sensitivity, and log cell overrides.
     snapshot         Save a local L2 source snapshot with normalised SHA-256 content hash.
@@ -21,6 +21,8 @@ Subcommands (16):
     calibration      Compute dual-layer calibration (process_audit + paired outcome_brier).
     eval             Score assessments against deterministic tradecraft, blind-leak, and hygiene rubrics.
     export-stix      Export an assessment as a STIX 2.1 JSON bundle (extension-definition, TLP, report, opinions, relationships).
+    serve            Run localhost-only HTML workbench & blind-review server (auto read-only on reference suites).
+    export-html      Export assessment(s) as a portable, offline single-file HTML snapshot.
 """
 
 from __future__ import annotations
@@ -216,6 +218,43 @@ PLACEHOLDER_MODEL_PATTERN = re.compile(
     r"^(?:subagent(?:[-_][a-z0-9]+)?|agent|llm|ai|model|unknown|default|auto|n/a|none|tbd)$",
     re.IGNORECASE,
 )
+
+
+def is_placeholder_model(val: Any) -> bool:
+    """Return True if val is a generic placeholder model name like 'subagent' or 'unknown'."""
+    return isinstance(val, str) and bool(val.strip()) and bool(PLACEHOLDER_MODEL_PATTERN.fullmatch(val.strip()))
+
+
+RUNTIME_EFFORT_SUFFIX_RE = re.compile(r"^(.+?)-(none|low|medium|high|max|minimal|xhigh)$", re.IGNORECASE)
+
+
+def parse_runtime_model_string(raw: str | None) -> tuple[str | None, str | None]:
+    """Parse a runtime model label (e.g. 'gemini-4-neon-high') into (canonical_model, effort)."""
+    if not isinstance(raw, str):
+        return None, None
+    s = raw.strip()
+    if not s or is_placeholder_model(s):
+        return None, None
+    m = RUNTIME_EFFORT_SUFFIX_RE.match(s)
+    if m:
+        base = m.group(1).strip()
+        effort, _ = _normalize_reasoning_effort(m.group(2))
+    else:
+        base = s
+        effort = None
+    if not base or is_placeholder_model(base):
+        return None, None
+    if "/" not in base:
+        low = base.lower()
+        if low == "gemini" or low.startswith("gemini-"):
+            base = f"google/{base}"
+        elif low == "claude" or low.startswith("claude-"):
+            base = f"anthropic/{base}"
+        elif low.startswith("gpt-") or low in {"o1", "o3", "o4"} or low.startswith(("o1-", "o3-", "o4-")):
+            base = f"openai/{base}"
+    return base, effort
+
+
 VALID_DIFFERENTIALS = {"high", "moderate", "low", "none"}
 VALID_PRIORITIES = {"high", "medium", "low"}
 VALID_LINK_RELATIONSHIPS = {
@@ -2133,7 +2172,7 @@ def _validate_evidence(
     p_msrc = prov.get("model_source")
     p_emode = prov.get("execution_mode")
     p_author = prov.get("author_type")
-    if isinstance(p_model, str) and PLACEHOLDER_MODEL_PATTERN.fullmatch(p_model.strip()):
+    if is_placeholder_model(p_model):
         warnings.append(
             f"{path}: provenance.model '{p_model}' looks like a generic placeholder; record a concrete model ID or set null when unknown."
         )
@@ -2913,11 +2952,11 @@ def _validate_reviews(
             continue
         if not isinstance(ver, dict):
             continue
-        if ver_profile in {"standard", "strict"}:
+        if ver_profile == "strict":
             alt_val = ver.get("alternative_considered")
-            if not isinstance(alt_val, str) or not (10 <= len(alt_val.strip()) <= 300):
-                errors.append(
-                    f"{path}: Review '{rev_id}' ({dec}) requires verification.alternative_considered (10-300 chars) for {ver_profile} verification profile."
+            if alt_val is None or (isinstance(alt_val, str) and not alt_val.strip()):
+                warnings.append(
+                    f"{path}: Review '{rev_id}' ({dec}, {ver_profile} profile) omits optional verification.alternative_considered."
                 )
         for eid in (_as_list(ver.get("verified_evidence_refs"))):
             if eid not in ev_ids:
@@ -3425,6 +3464,8 @@ def build_l0_entry(
         entry["title"] = str(claim["title"])[:100]
     if isinstance(dec_ctx.get("consumers"), list) and dec_ctx["consumers"]:
         entry["consumers"] = list(dec_ctx["consumers"])
+    if isinstance(dec_ctx.get("requirement_ids"), list) and dec_ctx["requirement_ids"]:
+        entry["requirement_ids"] = list(dec_ctx["requirement_ids"])
     if data.get("updated_at"):
         entry["updated_at"] = data["updated_at"]
     tg = _as_dict(data.get("team_governance"))
@@ -3436,7 +3477,7 @@ def build_l0_entry(
     if cal.get("outcome"):
         entry["outcome"] = cal["outcome"]
     prov = _as_dict(data.get("provenance"))
-    for prov_key in ("model", "reasoning_effort", "execution_mode"):
+    for prov_key in ("model", "reasoning_effort", "model_source", "execution_mode"):
         pval = prov.get(prov_key)
         if isinstance(pval, str) and pval:
             entry[prov_key] = pval
@@ -4151,11 +4192,7 @@ def review_record(
 
     if decision in {"endorse", "amend"}:
         ev_refs, a_ids = _expand_verification_shortcuts(data, ev_refs, a_ids)
-        if ver_profile in {"standard", "strict"} and not (10 <= len(alt_text) <= 300):
-            pre_errors.append(
-                f"{assessment_path}: decision '{decision}' requires --alternative-considered (10-300 chars) for {ver_profile} verification profile."
-            )
-        elif alt_text and not (10 <= len(alt_text) <= 300):
+        if alt_text and not (10 <= len(alt_text) <= 300):
             pre_errors.append(
                 f"{assessment_path}: --alternative-considered must be 10-300 chars when supplied."
             )
@@ -4294,10 +4331,7 @@ def interactive_review(
     ]
     ev_hint = f" [{', '.join(avail_ev_ids)}]" if avail_ev_ids else ""
     verified_raw = input(f"Verified evidence IDs{ev_hint} (comma-separated or 'all'): ").strip()
-    if ver_profile == "lightweight":
-        alt_text = input("Alternative seriously considered (optional for Tier 1; >= 10 chars or blank to skip): ").strip()
-    else:
-        alt_text = input("Alternative seriously considered (>= 10 chars): ").strip()
+    alt_text = input("Competing explanation considered (optional; >= 10 chars or blank to skip): ").strip()
     _write_stdout_text("\n=== STAGE 2: FULL AI ASSESSMENT REVEALED ===\n")
     _write_stdout_text(render_markdown(data, assessment_path, blind=False) + "\n")
     rev_id = reviewer or input("Reviewer ID (e.g. analyst:you): ").strip()
@@ -4472,6 +4506,208 @@ def _model_profile_key(prov: dict[str, Any]) -> str:
     return "unknown"
 
 
+def detect_runtime_provenance(
+    assessment_path: Path | None = None,
+    *,
+    transcript_path: Path | None = None,
+) -> dict[str, Any]:
+    """Detect runtime model, effort, and execution_mode from the active session transcript."""
+    candidate: Path | None = None
+    if transcript_path is not None:
+        candidate = transcript_path
+    else:
+        conv_id = (os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
+        if conv_id:
+            app_data_raw = (os.environ.get("ANTIGRAVITY_APP_DATA_DIR") or "").strip()
+            app_data = Path(app_data_raw) if app_data_raw else (Path.home() / ".gemini" / "antigravity")
+            candidate = app_data / "brain" / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+    if candidate is None:
+        return {}
+
+    try:
+        if not candidate.is_file():
+            return {}
+        raw_lines = candidate.read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, PermissionError, UnicodeDecodeError):
+        return {}
+
+    saw_any_model = False
+    last_model_raw: str | None = None
+    file_author_model_raw: str | None = None
+    used_subagent = False
+    target_name_low = assessment_path.name.lower() if assessment_path is not None else None
+
+    for line in raw_lines:
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        raw_m = obj.get("model")
+        valid_m = (
+            raw_m.strip()
+            if isinstance(raw_m, str) and raw_m.strip() and not is_placeholder_model(raw_m)
+            else None
+        )
+        if valid_m:
+            saw_any_model = True
+            last_model_raw = valid_m
+        tcalls = obj.get("tool_calls")
+        if isinstance(tcalls, list):
+            for tc in tcalls:
+                if not isinstance(tc, dict):
+                    continue
+                tname = str(tc.get("name") or "")
+                if tname in {"invoke_subagent", "swarm"}:
+                    used_subagent = True
+                if (
+                    target_name_low
+                    and valid_m
+                    and tname in {"write_file", "edit_file", "replace_file_content", "multi_replace_file_content"}
+                ):
+                    args_str = json.dumps(tc.get("args") or {}, ensure_ascii=False).lower()
+                    if target_name_low in args_str:
+                        file_author_model_raw = valid_m
+
+    chosen_raw = file_author_model_raw or last_model_raw
+    norm_model, norm_effort = parse_runtime_model_string(chosen_raw)
+    if not norm_model and not norm_effort and not saw_any_model:
+        return {}
+
+    out: dict[str, Any] = {
+        "execution_mode": "isolated-subagents" if used_subagent else "single-context",
+        "runtime_source": "antigravity-transcript",
+    }
+    if norm_model:
+        out["model"] = norm_model
+    if norm_effort:
+        out["reasoning_effort"] = norm_effort
+    if norm_model or norm_effort:
+        out["model_source"] = "runtime"
+    return out
+
+
+def _run_stamp_provenance_from_hook(schema_path: Path) -> int:
+    """Antigravity PostToolUse hook handler: stamp runtime provenance on newly written assessment JSONs."""
+    del schema_path  # Hook updates draft provenance in-place without failing on incomplete drafts.
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+        if not isinstance(payload, dict):
+            _write_stdout_text("{}\n")
+            return 0
+    except Exception:
+        _write_stdout_text("{}\n")
+        return 0
+
+    try:
+        tc_raw = payload.get("toolCall")
+        tc: dict[str, Any] = tc_raw if isinstance(tc_raw, dict) else {}
+        args_raw = tc.get("args")
+        args: dict[str, Any] = args_raw if isinstance(args_raw, dict) else {}
+        raw_path: str | None = None
+        for key in ("Path", "path", "TargetFile", "file_path"):
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                raw_path = val.strip()
+                break
+        if not raw_path:
+            _write_stdout_text("{}\n")
+            return 0
+
+        target_path = Path(raw_path)
+        if not target_path.is_absolute():
+            cwd_val = payload.get("cwd")
+            if isinstance(cwd_val, str) and cwd_val.strip():
+                target_path = Path(cwd_val.strip()) / target_path
+        target_path = target_path.resolve()
+
+        if not target_path.is_file() or target_path.suffix.lower() != ".json":
+            _write_stdout_text("{}\n")
+            return 0
+
+        non_assessment_parts = {"snapshots", "workpapers", "inputs"}
+        if any(part.lower() in non_assessment_parts for part in target_path.parts):
+            _write_stdout_text("{}\n")
+            return 0
+
+        protected_roots = (
+            BASE_DIR / "examples",
+            BASE_DIR / "tests",
+            BASE_DIR / "schema",
+            BASE_DIR / "templates",
+            BASE_DIR / "snapshots",
+            BASE_DIR / "workpapers",
+            BASE_DIR / "inputs",
+        )
+        for root in protected_roots:
+            try:
+                r_res = root.resolve()
+                if target_path == r_res or target_path.is_relative_to(r_res):
+                    _write_stdout_text("{}\n")
+                    return 0
+            except OSError:
+                continue
+
+        data = load_record(target_path)
+        if (
+            not isinstance(data, dict)
+            or not data.get("schema_version")
+            or not data.get("assessment_id")
+            or not isinstance(data.get("provenance"), dict)
+            or data.get("status") in TERMINAL_STATUSES
+        ):
+            _write_stdout_text("{}\n")
+            return 0
+
+        prov = data["provenance"]
+        if prov.get("author_type") == "human":
+            _write_stdout_text("{}\n")
+            return 0
+
+        tp_raw = payload.get("transcriptPath")
+        tp = Path(tp_raw.strip()) if isinstance(tp_raw, str) and tp_raw.strip() else None
+        rt = detect_runtime_provenance(target_path, transcript_path=tp)
+
+        rt_model = rt.get("model")
+        rt_effort = rt.get("reasoning_effort")
+        if not rt_model:
+            fb_model, fb_effort = parse_runtime_model_string(payload.get("modelName"))
+            if fb_model:
+                rt_model = fb_model
+            if not rt_effort and fb_effort:
+                rt_effort = fb_effort
+
+        existing_model = prov.get("model")
+        has_valid_model = (
+            isinstance(existing_model, str)
+            and bool(existing_model.strip())
+            and not is_placeholder_model(existing_model)
+        )
+        changed = False
+        if not has_valid_model and rt_model:
+            prov["model"] = rt_model
+            if rt_effort is not None:
+                prov["reasoning_effort"] = rt_effort
+            prov["model_source"] = "runtime"
+            changed = True
+        if not prov.get("execution_mode") and rt.get("execution_mode") in VALID_EXECUTION_MODES:
+            prov["execution_mode"] = rt["execution_mode"]
+            changed = True
+
+        if changed:
+            save_json(target_path, data)
+    except Exception:
+        pass
+
+    _write_stdout_text("{}\n")
+    return 0
+
+
 def stamp_provenance_record(
     assessment_path: Path,
     *,
@@ -4481,6 +4717,8 @@ def stamp_provenance_record(
     execution_mode: str | None = None,
     agent_id: str | None = None,
     from_env: bool = True,
+    from_runtime: bool = False,
+    transcript_path: Path | None = None,
     clear_model: bool = False,
     force: bool = False,
     if_updated_at: str | None = None,
@@ -4522,28 +4760,113 @@ def stamp_provenance_record(
     if clear_model and (cli_model is not None or cli_effort is not None):
         raise ValueError("--clear-model cannot be combined with --model or --reasoning-effort.")
 
+    prov = data.get("provenance")
+    if not isinstance(prov, dict):
+        return (
+            {"saved": False, "assessment_id": data.get("assessment_id"), "status": status},
+            [f"{assessment_path}: [provenance] must be an object."],
+            [],
+        )
+
     eff_model = None if clear_model else (cli_model if cli_model is not None else env_model)
     eff_effort_raw = None if clear_model else (cli_effort if cli_effort is not None else env_effort)
     eff_msrc = None if clear_model else (cli_msrc if cli_msrc is not None else env_msrc)
     eff_emode = cli_emode if cli_emode is not None else env_emode
     eff_agent = cli_agent if cli_agent is not None else env_agent
 
+    if from_runtime and not clear_model:
+        all_cli_none = all(v is None for v in (cli_model, cli_effort, cli_msrc, cli_emode, cli_agent))
+        if prov.get("author_type") == "human" and all_cli_none:
+            return (
+                {
+                    "saved": False,
+                    "dry_run": dry_run,
+                    "assessment_id": data.get("assessment_id"),
+                    "skipped_reason": "human-authored assessment",
+                    "provenance": {
+                        "agent_id": prov.get("agent_id"),
+                        "model": prov.get("model"),
+                        "reasoning_effort": prov.get("reasoning_effort"),
+                        "model_source": prov.get("model_source"),
+                        "execution_mode": prov.get("execution_mode"),
+                    },
+                },
+                [],
+                [],
+            )
+
+        existing_model = prov.get("model")
+        existing_valid_model = (
+            isinstance(existing_model, str)
+            and bool(existing_model.strip())
+            and not is_placeholder_model(existing_model)
+        )
+        rt = detect_runtime_provenance(assessment_path, transcript_path=transcript_path)
+
+        if existing_valid_model and cli_model is None and not force:
+            eff_model = None
+            eff_effort_raw = cli_effort
+            eff_msrc = cli_msrc
+            if prov.get("execution_mode") is None:
+                if eff_emode is None and rt.get("execution_mode"):
+                    eff_emode = rt["execution_mode"]
+            else:
+                eff_emode = cli_emode
+            if all(v is None for v in (eff_model, eff_effort_raw, eff_msrc, eff_emode, eff_agent)):
+                return (
+                    {
+                        "saved": False,
+                        "dry_run": dry_run,
+                        "assessment_id": data.get("assessment_id"),
+                        "skipped_reason": "model already recorded",
+                        "provenance": {
+                            "agent_id": prov.get("agent_id"),
+                            "model": prov.get("model"),
+                            "reasoning_effort": prov.get("reasoning_effort"),
+                            "model_source": prov.get("model_source"),
+                            "execution_mode": prov.get("execution_mode"),
+                        },
+                    },
+                    [],
+                    [],
+                )
+        else:
+            if eff_model is None and rt.get("model"):
+                eff_model = rt["model"]
+            if eff_effort_raw is None and rt.get("reasoning_effort"):
+                eff_effort_raw = rt["reasoning_effort"]
+            if eff_msrc is None and rt.get("model_source") and (eff_model is not None or eff_effort_raw is not None):
+                eff_msrc = rt["model_source"]
+            if eff_emode is None and prov.get("execution_mode") is None and rt.get("execution_mode"):
+                eff_emode = rt["execution_mode"]
+
+        if all(v is None for v in (eff_model, eff_effort_raw, eff_msrc, eff_emode, eff_agent)):
+            return (
+                {
+                    "saved": False,
+                    "dry_run": dry_run,
+                    "assessment_id": data.get("assessment_id"),
+                    "skipped_reason": "no runtime provenance detected",
+                    "provenance": {
+                        "agent_id": prov.get("agent_id"),
+                        "model": prov.get("model"),
+                        "reasoning_effort": prov.get("reasoning_effort"),
+                        "model_source": prov.get("model_source"),
+                        "execution_mode": prov.get("execution_mode"),
+                    },
+                },
+                [],
+                [],
+            )
+
     if not clear_model and all(v is None for v in (eff_model, eff_effort_raw, eff_msrc, eff_emode, eff_agent)):
         return (
             {"saved": False, "assessment_id": data.get("assessment_id"), "status": status},
             [
                 f"{assessment_path}: No provenance values supplied. Pass flags "
-                "(--model, --reasoning-effort, --model-source, --execution-mode, --agent-id, --clear-model) "
+                "(--model, --reasoning-effort, --model-source, --execution-mode, --agent-id, --clear-model, --auto) "
                 "or set ASHLAR_MODEL / ASHLAR_REASONING_EFFORT / ASHLAR_MODEL_SOURCE / ASHLAR_EXECUTION_MODE / ASHLAR_AGENT_ID."
             ],
-            [],
-        )
-
-    prov = data.get("provenance")
-    if not isinstance(prov, dict):
-        return (
-            {"saved": False, "assessment_id": data.get("assessment_id"), "status": status},
-            [f"{assessment_path}: [provenance] must be an object."],
             [],
         )
 
@@ -4614,6 +4937,149 @@ def stamp_provenance_record(
     if norm_note:
         summary["normalized_effort_note"] = norm_note
     return summary, errs, all_warns
+
+
+def stamp_provenance_batch(
+    paths: list[Path],
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+    model_source: str | None = None,
+    execution_mode: str | None = None,
+    agent_id: str | None = None,
+    from_env: bool = True,
+    from_runtime: bool = False,
+    transcript_path: Path | None = None,
+    clear_model: bool = False,
+    force: bool = False,
+    only_missing: bool = False,
+    include_placeholders: bool = False,
+    dry_run: bool = False,
+    schema_path: Path = DEFAULT_SCHEMA_PATH,
+) -> dict[str, Any]:
+    """Batch-stamp provenance across multiple assessment JSON files."""
+    def _clean_opt(val: str | None) -> str | None:
+        if val is None:
+            return None
+        s = val.strip()
+        return s if s else None
+
+    cli_model = _clean_opt(model)
+    cli_effort = _clean_opt(reasoning_effort)
+    cli_msrc = _clean_opt(model_source)
+    cli_emode = _clean_opt(execution_mode)
+    cli_agent = _clean_opt(agent_id)
+
+    env_model = _clean_opt(os.environ.get("ASHLAR_MODEL")) if from_env else None
+    env_effort = _clean_opt(os.environ.get("ASHLAR_REASONING_EFFORT")) if from_env else None
+    env_msrc = _clean_opt(os.environ.get("ASHLAR_MODEL_SOURCE")) if from_env else None
+    env_emode = _clean_opt(os.environ.get("ASHLAR_EXECUTION_MODE")) if from_env else None
+    env_agent = _clean_opt(os.environ.get("ASHLAR_AGENT_ID")) if from_env else None
+
+    if clear_model and (cli_model is not None or cli_effort is not None):
+        raise ValueError("--clear-model cannot be combined with --model or --reasoning-effort.")
+
+    eff_model = None if clear_model else (cli_model if cli_model is not None else env_model)
+    eff_effort_raw = None if clear_model else (cli_effort if cli_effort is not None else env_effort)
+    eff_msrc = None if clear_model else (cli_msrc if cli_msrc is not None else env_msrc)
+    eff_emode = cli_emode if cli_emode is not None else env_emode
+    eff_agent = cli_agent if cli_agent is not None else env_agent
+
+    if (
+        not clear_model
+        and not from_runtime
+        and all(v is None for v in (eff_model, eff_effort_raw, eff_msrc, eff_emode, eff_agent))
+    ):
+        raise ValueError(
+            "No provenance values supplied. Pass flags "
+            "(--model, --reasoning-effort, --model-source, --execution-mode, --agent-id, --clear-model, --auto) "
+            "or set ASHLAR_MODEL / ASHLAR_REASONING_EFFORT / ASHLAR_MODEL_SOURCE / ASHLAR_EXECUTION_MODE / ASHLAR_AGENT_ID."
+        )
+
+    updated: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    warnings: list[str] = []
+
+    for p in paths:
+        rec = load_record(p)
+        aid = rec.get("assessment_id")
+        ver = int(rec.get("version", 1))
+        status = rec.get("status")
+        prov_raw = rec.get("provenance")
+        prov: dict[str, Any] = prov_raw if isinstance(prov_raw, dict) else {}
+
+        if status in TERMINAL_STATUSES and not force:
+            skipped.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "reason": f"terminal status '{status}'",
+            })
+            continue
+
+        if only_missing:
+            cur_m = prov.get("model")
+            has_valid = (
+                isinstance(cur_m, str)
+                and bool(cur_m.strip())
+                and not (include_placeholders and is_placeholder_model(cur_m))
+            )
+            if has_valid:
+                skipped.append({
+                    "assessment_id": aid,
+                    "version": ver,
+                    "path": str(p),
+                    "reason": "model already recorded",
+                })
+                continue
+
+        summary, errs, warns = stamp_provenance_record(
+            p,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            model_source=model_source,
+            execution_mode=execution_mode,
+            agent_id=agent_id,
+            from_env=from_env,
+            from_runtime=from_runtime,
+            transcript_path=transcript_path,
+            clear_model=clear_model,
+            force=force,
+            dry_run=dry_run,
+            schema_path=schema_path,
+        )
+        warnings.extend(warns)
+        if errs:
+            failed.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "errors": errs,
+            })
+        elif summary.get("skipped_reason"):
+            skipped.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "reason": summary["skipped_reason"],
+            })
+        else:
+            updated.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "saved": summary.get("saved", False),
+                "provenance": summary.get("provenance"),
+            })
+
+    return {
+        "updated": updated,
+        "skipped": skipped,
+        "failed": failed,
+        "warnings": warnings,
+        "dry_run": dry_run,
+    }
 
 
 def supersede_record(
@@ -4948,27 +5414,53 @@ def compute_blast_radius(
     reverse_deps: dict[str, list[tuple[str, str]]] = defaultdict(list)
 
     target_norm = _normalize_stix_ref(target)
+    is_source_group = target.startswith("grp:")
+    target_group = target[4:].strip() if is_source_group else ""
+    target_is_base_url = (
+        ("://" in target_norm)
+        and ("#" not in target_norm)
+        and (not target_norm.startswith("internal://assessments/"))
+    )
     target_base_id, target_ver, target_anchor = _parse_versioned_target(target_norm)
     is_anchor = target_anchor is not None
     target_matches_active_ver = (
-        target_ver is not None
+        not is_source_group
+        and target_ver is not None
         and target_base_id in active_versions
         and target_ver == active_versions[target_base_id]
     )
 
     for aid, (_, rec) in active_records.items():
-        # Direct & transitive match via evidence[].source_ref
+        # Direct & transitive match via evidence[].source_ref / evidence[].source_group / evidence[].snapshot_ref
         for ev in rec.get("evidence") or []:
             if not isinstance(ev, dict):
                 continue
+            if is_source_group and target_group:
+                sg_val = (ev.get("source_group") or "").strip() if isinstance(ev.get("source_group"), str) else ""
+                if sg_val == target_group:
+                    reason_str = f"evidence:{ev.get('id', '?')} -> grp:{target_group}"
+                    if reason_str not in direct[aid]:
+                        direct[aid].append(reason_str)
             sref = str(ev.get("source_ref") or "")
             sref_norm = _normalize_stix_ref(sref)
-            if sref == target or sref_norm == target_norm:
-                direct[aid].append(f"evidence:{ev.get('id', '?')} -> {sref}")
+            if not is_source_group and (
+                sref == target
+                or sref_norm == target_norm
+                or (target_is_base_url and sref_norm.split("#", 1)[0] == target_norm)
+            ):
+                reason_str = f"evidence:{ev.get('id', '?')} -> {sref}"
+                if reason_str not in direct[aid]:
+                    direct[aid].append(reason_str)
+            if not is_source_group:
+                snap_ref = str(ev.get("snapshot_ref") or "").strip()
+                if snap_ref and (snap_ref == target or snap_ref == target_norm):
+                    snap_reason = f"evidence:{ev.get('id', '?')} -> {snap_ref}"
+                    if snap_reason not in direct[aid]:
+                        direct[aid].append(snap_reason)
             if sref.startswith("internal://assessments/"):
                 inner = sref[len("internal://assessments/"):]
                 s_base, s_ver, s_anchor = _parse_versioned_target(inner)
-                if s_base == target_base_id and s_base != aid:
+                if not is_source_group and s_base == target_base_id and s_base != aid:
                     ver_ok = (
                         target_ver is None
                         or s_ver == target_ver
@@ -4982,11 +5474,12 @@ def compute_blast_radius(
                         reverse_deps[s_base].append((aid, f"transitive:evidence:{ev.get('id', '?')} -> {sref}"))
 
         # Direct match via interop.stix_refs[]
-        interop_obj = rec.get("interop")
-        if isinstance(interop_obj, dict):
-            for stix_ref in interop_obj.get("stix_refs") or []:
-                if isinstance(stix_ref, str) and _normalize_stix_ref(stix_ref) == target_norm:
-                    direct[aid].append(f"interop:stix_ref -> {stix_ref}")
+        if not is_source_group:
+            interop_obj = rec.get("interop")
+            if isinstance(interop_obj, dict):
+                for stix_ref in interop_obj.get("stix_refs") or []:
+                    if isinstance(stix_ref, str) and _normalize_stix_ref(stix_ref) == target_norm:
+                        direct[aid].append(f"interop:stix_ref -> {stix_ref}")
 
         # Direct & reverse edge indexing via links[]
         for link in rec.get("links") or []:
@@ -5001,16 +5494,17 @@ def compute_blast_radius(
             if tid_base == aid:
                 continue
             is_match = False
-            if tid == target or tid_norm == target_norm:
-                is_match = True
-            elif tid_base == target_base_id:
-                ver_ok = (
-                    target_ver is None
-                    or tid_ver == target_ver
-                    or (tid_ver is None and target_matches_active_ver)
-                )
-                if ver_ok:
-                    is_match = (not is_anchor) or (tid_anchor == target_anchor)
+            if not is_source_group:
+                if tid == target or tid_norm == target_norm:
+                    is_match = True
+                elif tid_base == target_base_id:
+                    ver_ok = (
+                        target_ver is None
+                        or tid_ver == target_ver
+                        or (tid_ver is None and target_matches_active_ver)
+                    )
+                    if ver_ok:
+                        is_match = (not is_anchor) or (tid_anchor == target_anchor)
             if is_match:
                 direct[aid].append(f"link:{rel} -> {tid}")
             if rel in TRANSITIVE_RELATIONS and tid_base in active_records:
@@ -5022,7 +5516,8 @@ def compute_blast_radius(
     visited: set[str] = set(direct.keys())
     queue: deque[str] = deque(direct.keys())
     if (
-        not is_anchor
+        not is_source_group
+        and not is_anchor
         and target_base_id in active_records
         and target_base_id not in visited
         and (target_ver is None or target_matches_active_ver)
@@ -5033,7 +5528,7 @@ def compute_blast_radius(
     while queue:
         curr = queue.popleft()
         for dep_aid, why in reverse_deps.get(curr, []):
-            if dep_aid == target_base_id and not is_anchor:
+            if not is_source_group and dep_aid == target_base_id and not is_anchor:
                 continue
             if dep_aid not in visited:
                 visited.add(dep_aid)
@@ -6169,12 +6664,8 @@ def render_markdown(
             a_csv = ",".join(assump_refs)
             a_flag = f" --reviewed-assumptions {a_csv}" if a_csv else ""
         ver_profile = get_verification_profile(data)
-        if ver_profile == "lightweight":
-            alt_step = "3. **Alternative considered (`--alternative-considered`, optional for Tier 1; >=10 chars if set):** ________________________"
-            alt_flag = ""
-        else:
-            alt_step = "3. **Alternative seriously considered (`--alternative-considered`, >=10 chars):** ________________________"
-            alt_flag = ' --alternative-considered "..."'
+        alt_step = "3. **Competing explanation considered (`--alternative-considered`, optional; >=10 chars if set):** ________________________"
+        alt_flag = ""
         lines.extend([
             "",
             "## Reviewer Blind Call Worksheet",
@@ -6255,8 +6746,13 @@ def _iter_entry_strings(value: Any) -> list[str]:
     return []
 
 
-def compute_calibration(directory: Path) -> dict[str, Any]:
-    files = discover_assessment_files(directory)
+def compute_calibration(
+    directory: Path,
+    *,
+    active_only: bool = False,
+    records: list[tuple[Path, dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    source_records = records if records is not None else [(p, load_record(p)) for p in discover_assessment_files(directory)]
     ai_sq_errors: list[float] = []
     eff_sq_errors: list[float] = []
     paired_ai_errors: list[float] = []
@@ -6293,14 +6789,13 @@ def compute_calibration(directory: Path) -> dict[str, Any]:
         lambda: {"reviewed": 0, "amended": 0}
     )
 
-    for p in files:
-        rec = load_record(p)
+    for p, rec in source_records:
         prov = rec.get("provenance") or {}
         agent = prov.get("agent_id", "unknown")
         model_profile = _model_profile_key(prov)
         claim_type = (rec.get("claim") or {}).get("type", "unknown")
         status = rec.get("status")
-        if status == "superseded":
+        if status == "superseded" or (active_only and status in INACTIVE_STATUSES):
             continue
         judgment = _as_dict(rec.get("judgment"))
         ai_j = _as_opt_dict(judgment.get("ai_judgment"))
@@ -6535,6 +7030,8 @@ def query_index(
     limit: int = 20,
     model: str | None = None,
     reasoning_effort: str | None = None,
+    requirement: str | None = None,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """Query index.jsonl (auto-detecting staleness) without hydrating full archives."""
     if not directory.is_dir():
@@ -6587,6 +7084,11 @@ def query_index(
 
     now_dt = datetime.now(timezone.utc)
     q = text.lower() if text else None
+    req_target = requirement.strip().lower() if requirement and requirement.strip() else None
+    src_raw = source.strip() if source and source.strip() else None
+    src_is_group = bool(src_raw and src_raw.lower().startswith("grp:"))
+    src_grp_want = src_raw[4:].strip().lower() if src_is_group and src_raw else ""
+    src_q = src_raw.lower() if src_raw and not src_is_group else None
     completed_for_overdue = INACTIVE_STATUSES | {"endorsed", "amended"}
     matches: list[dict[str, Any]] = []
     for entry in entries:
@@ -6601,6 +7103,14 @@ def query_index(
             continue
         if consumer and consumer not in (entry.get("consumers") or []):
             continue
+        if req_target is not None:
+            entry_reqs = {
+                str(r).strip().lower()
+                for r in (entry.get("requirement_ids") or [])
+                if isinstance(r, str) and r.strip()
+            }
+            if req_target not in entry_reqs:
+                continue
         if owner and entry.get("owner") != owner:
             continue
         if tier is not None and entry.get("tier") != tier:
@@ -6633,6 +7143,32 @@ def query_index(
             hay = " ".join(_iter_entry_strings(entry)).lower()
             if q not in hay:
                 continue
+        if src_raw is not None:
+            rel_path = entry.get("path")
+            rec_path = (directory / rel_path) if isinstance(rel_path, str) and rel_path else None
+            if rec_path is None or not rec_path.is_file():
+                continue
+            rec = load_record(rec_path)
+            ev_list = [ev for ev in (rec.get("evidence") or []) if isinstance(ev, dict)]
+            if src_is_group:
+                if not src_grp_want or not any(
+                    isinstance(ev.get("source_group"), str) and ev["source_group"].strip().lower() == src_grp_want
+                    for ev in ev_list
+                ):
+                    continue
+            elif src_q is not None:
+                input_refs = [
+                    r for r in ((rec.get("provenance") or {}).get("input_refs") or [])
+                    if isinstance(r, str)
+                ]
+                src_fields: list[str] = list(input_refs)
+                for ev in ev_list:
+                    for key in ("source_ref", "source_group", "snapshot_ref"):
+                        val = ev.get(key)
+                        if isinstance(val, str) and val:
+                            src_fields.append(val)
+                if not any(src_q in fld.lower() for fld in src_fields):
+                    continue
         matches.append(entry)
     if sort_by == "created_at":
         matches.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
@@ -6824,6 +7360,8 @@ def _cmd_query(args: argparse.Namespace) -> int:
         limit=args.limit,
         model=args.model,
         reasoning_effort=args.reasoning_effort,
+        requirement=args.requirement,
+        source=args.source,
     )
     if args.format == "table":
         out_lines = [
@@ -7070,28 +7608,73 @@ def _cmd_start_review(args: argparse.Namespace) -> int:
 
 
 def _cmd_stamp_provenance(args: argparse.Namespace) -> int:
-    summary, errs, warns = stamp_provenance_record(
-        Path(args.file),
-        model=args.model,
-        reasoning_effort=args.reasoning_effort,
-        model_source=args.model_source,
-        execution_mode=args.execution_mode,
-        agent_id=args.agent_id,
-        from_env=args.from_env,
-        clear_model=args.clear_model,
-        force=args.force,
-        if_updated_at=args.if_updated_at,
-        dry_run=args.dry_run,
-        schema_path=Path(args.schema),
-    )
-    for w in warns:
-        print(f"WARN: {w}", file=sys.stderr)
-    if errs:
-        for e in errs:
-            print(f"ERROR: {e}", file=sys.stderr)
+    if args.from_hook:
+        return _run_stamp_provenance_from_hook(Path(args.schema))
+
+    targets: list[Path] = [Path(f) for f in (args.file or [])]
+    if args.dir:
+        targets.extend(discover_assessment_files(Path(args.dir)))
+    if not targets:
+        print("ERROR: Provide one or more assessment JSON files or --dir <directory>.", file=sys.stderr)
         return 1
-    _write_stdout_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
-    return 0
+
+    tp = Path(args.transcript) if args.transcript else None
+    if not args.dir and len(targets) == 1 and not args.only_missing:
+        summary, errs, warns = stamp_provenance_record(
+            targets[0],
+            model=args.model,
+            reasoning_effort=args.reasoning_effort,
+            model_source=args.model_source,
+            execution_mode=args.execution_mode,
+            agent_id=args.agent_id,
+            from_env=args.from_env,
+            from_runtime=args.from_runtime,
+            transcript_path=tp,
+            clear_model=args.clear_model,
+            force=args.force,
+            if_updated_at=args.if_updated_at,
+            dry_run=args.dry_run,
+            schema_path=Path(args.schema),
+        )
+        for w in warns:
+            print(f"WARN: {w}", file=sys.stderr)
+        if errs:
+            for e in errs:
+                print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        _write_stdout_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+        return 0
+
+    if args.if_updated_at and len(targets) > 1:
+        print("ERROR: --if-updated-at cannot be combined with multiple target files.", file=sys.stderr)
+        return 1
+
+    try:
+        result = stamp_provenance_batch(
+            targets,
+            model=args.model,
+            reasoning_effort=args.reasoning_effort,
+            model_source=args.model_source,
+            execution_mode=args.execution_mode,
+            agent_id=args.agent_id,
+            from_env=args.from_env,
+            from_runtime=args.from_runtime,
+            transcript_path=tp,
+            clear_model=args.clear_model,
+            force=args.force,
+            only_missing=args.only_missing,
+            include_placeholders=args.include_placeholders,
+            dry_run=args.dry_run,
+            schema_path=Path(args.schema),
+        )
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    for w in result["warnings"]:
+        print(f"WARN: {w}", file=sys.stderr)
+    _write_stdout_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    return 1 if result["failed"] else 0
 
 
 def _cmd_supersede(args: argparse.Namespace) -> int:
@@ -7148,6 +7731,50 @@ def _cmd_calibration(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    import ashlar_web
+
+    return ashlar_web.serve_workspace(
+        Path(args.dir),
+        host=args.host,
+        port=args.port,
+        read_only=args.read_only,
+        allow_writes=args.allow_writes,
+        open_browser=args.open,
+        allow_non_loopback=args.allow_non_loopback,
+        schema_path=Path(args.schema),
+    )
+
+
+def _cmd_export_html(args: argparse.Namespace) -> int:
+    import ashlar_web
+
+    out_path = Path(args.output) if args.output else None
+    views: tuple[str, ...] | None = None
+    if getattr(args, "consumer_only", False):
+        views = ("consumer",)
+    elif getattr(args, "blind_only", False):
+        views = ("strict-blind", "light-blind")
+    html, stats = ashlar_web.export_workspace_html(
+        Path(args.path),
+        output_path=out_path,
+        active_only=args.active_only,
+        include_snapshots=args.include_snapshots,
+        max_snapshot_bytes=args.max_snapshot_bytes,
+        views=views,
+        schema_path=Path(args.schema),
+    )
+    if stats.get("tlp_warning"):
+        print(f"WARN: {stats['tlp_warning']}", file=sys.stderr)
+    if stats.get("skipped_snapshots"):
+        print(f"WARN: Skipped {stats['skipped_snapshots']} unverified/unreadable snapshot(s).", file=sys.stderr)
+    if out_path is not None:
+        _write_stdout_text(f"Wrote {stats['count']} assessment(s) ({stats['bytes']} bytes) to {out_path}\n")
+    else:
+        _write_stdout_text(html)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="CLI helper for Ashlar — Human-Anchored AI-Assisted CTI Assessments (v0.1.0)",
@@ -7194,6 +7821,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_qry.add_argument("--claim-type", choices=sorted(VALID_CLAIM_TYPES), help="Filter by claim.type.")
     p_qry.add_argument("--clearance", choices=sorted(VALID_DISSEMINATION_CLEARANCES), help="Filter by team_governance.dissemination_clearance.")
     p_qry.add_argument("--consumer", help="Filter by decision_context.consumers entry.")
+    p_qry.add_argument("--requirement", help="Filter by decision_context.requirement_ids entry (case-insensitive exact match, e.g., PIR-03).")
+    p_qry.add_argument("--source", help="Filter by source URI, source_group (or grp:<name>), shared snapshot_ref, or input_refs substring.")
     p_qry.add_argument("--owner", help="Filter by team_governance.owner.")
     p_qry.add_argument("--tier", type=int, choices=[1, 2, 3], help="Filter by assessment tier.")
     p_qry.add_argument("--differential", choices=["high", "moderate", "low", "none"], help="Filter by decision_differential.")
@@ -7226,8 +7855,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_proj.add_argument("--allow-unverified", action="store_true", help="Skip snapshot content_hash verification / missing-file errors in L2 projection.")
     p_proj.set_defaults(func=_cmd_project)
 
-    p_br = sub.add_parser("blast-radius", help="Find assessments impacted by a URI, STIX ID, assessment, or ASM[@vN]#A# anchor.")
-    p_br.add_argument("--target", required=True, help="Source URI, STIX ID, assessment_id, or ASM-ID[@vN]#A# anchor.")
+    p_br = sub.add_parser("blast-radius", help="Find assessments impacted by a URI, STIX ID, shared snapshot, grp:<group>, assessment, or ASM[@vN]#A# anchor.")
+    p_br.add_argument("--target", required=True, help="Source/base URI, shared snapshots/... path, grp:<group>, STIX ID, assessment_id, or ASM-ID[@vN]#A# anchor.")
     p_br.add_argument("--dir", required=True, help="Directory containing assessment JSON files.")
     p_br.add_argument("--flag-needs-review", action="store_true", help="Transition active impacted records to needs-review.")
     p_br.add_argument("--reviewer", default="system:blast-radius", help="Reviewer ID recorded when flagging.")
@@ -7260,7 +7889,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--rationale", help="Concise review rationale.")
     p_rev.add_argument("--verified-evidence", help="Comma-separated evidence IDs verified (e.g. E1,E2) or 'all'.")
     p_rev.add_argument("--reviewed-assumptions", help="Comma-separated KAC assumption IDs reviewed (e.g. A1,A2), 'high', or 'all'.")
-    p_rev.add_argument("--alternative-considered", help="Alternative hypothesis/explanation seriously considered (optional for internal Tier 1 lightweight records).")
+    p_rev.add_argument("--alternative-considered", help="Optional competing hypothesis/explanation considered (>=10 chars if set; warns if omitted on strict records).")
     p_rev.add_argument("--unanchored", action="store_true", help="Mark review as completed via unanchored blind call.")
     p_rev.add_argument("--blind-mode", choices=["strict", "light", "none"], help="Blind review mode used before reveal.")
     p_rev.add_argument("--phia", choices=list(PHIA_ORDER.keys()), help="Updated UK PHIA probability band (for amend).")
@@ -7305,13 +7934,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_sup.set_defaults(func=_cmd_supersede)
 
     p_stamp = sub.add_parser("stamp-provenance", help="Stamp model, reasoning_effort, model_source, execution_mode, or agent_id from CLI flags or ASHLAR_* env vars.")
-    p_stamp.add_argument("file", help="Assessment JSON file.")
+    p_stamp.add_argument("file", nargs="*", help="One or more assessment JSON files (or use --dir).")
+    p_stamp.add_argument("--dir", help="Directory of assessment JSON files to batch-stamp.")
+    p_stamp.add_argument("--only-missing", action="store_true", help="Only stamp assessments whose provenance.model is unset.")
+    p_stamp.add_argument("--include-placeholders", action="store_true", help="With --only-missing, also overwrite generic placeholder models like 'subagent'.")
     p_stamp.add_argument("--model", help="Canonical model identifier (overrides ASHLAR_MODEL).")
     p_stamp.add_argument("--reasoning-effort", help="Reasoning effort level: none|low|medium|high|max (aliases: minimal->low, xhigh->max; overrides ASHLAR_REASONING_EFFORT).")
     p_stamp.add_argument("--model-source", choices=sorted(VALID_MODEL_SOURCES), help="Provenance capture source (overrides ASHLAR_MODEL_SOURCE; auto-inferred as runtime for env vars or user-declared for CLI flags).")
     p_stamp.add_argument("--execution-mode", choices=sorted(VALID_EXECUTION_MODES), help="Execution isolation mode (overrides ASHLAR_EXECUTION_MODE).")
     p_stamp.add_argument("--agent-id", help="Override provenance.agent_id (overrides ASHLAR_AGENT_ID).")
     p_stamp.add_argument("--no-env", dest="from_env", action="store_false", help="Ignore ASHLAR_* environment variables.")
+    p_stamp.add_argument("--auto", dest="from_runtime", action="store_true", help="Auto-detect runtime model, reasoning_effort, and execution_mode from ASHLAR_* env vars or the active session transcript; only fills unset/placeholder fields and exits 0 cleanly if unavailable.")
+    p_stamp.add_argument("--transcript", help="Optional path to an Antigravity session transcript.jsonl for --auto detection.")
+    p_stamp.add_argument("--from-hook", action="store_true", help="Antigravity PostToolUse hook handler: read hook payload from stdin and stamp runtime provenance on newly written assessment JSONs.")
     p_stamp.add_argument("--clear-model", action="store_true", help="Clear provenance.model, reasoning_effort, and model_source to null.")
     p_stamp.add_argument("--force", action="store_true", help="Allow stamping terminal statuses (superseded/retracted).")
     p_stamp.add_argument("--if-updated-at", help="Optimistic lock: fail if record updated_at/created_at differs.")
@@ -7339,6 +7974,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_stix.add_argument("file", help="Assessment JSON file.")
     p_stix.add_argument("--output", help="Optional output bundle JSON path (defaults to stdout).")
     p_stix.set_defaults(func=_cmd_export_stix)
+
+    p_srv = sub.add_parser("serve", help="Run localhost HTML workbench & blind-review server.")
+    p_srv.add_argument("--dir", default="assessments", help="Directory containing assessment JSON files (default: assessments).")
+    p_srv.add_argument("--host", default="127.0.0.1", help="Bind host address (default: 127.0.0.1).")
+    p_srv.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765; 0 for ephemeral).")
+    p_srv.add_argument("--read-only", action="store_true", help="Disable all mutating write endpoints.")
+    p_srv.add_argument("--allow-writes", action="store_true", help="Allow writes on reference suites (examples/ or tests/fixtures/).")
+    p_srv.add_argument("--open", action="store_true", help="Open workbench URL in default browser on startup.")
+    p_srv.add_argument("--allow-non-loopback", action="store_true", help="Allow binding to non-loopback interfaces (unsafe without external auth/TLS).")
+    p_srv.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_srv.set_defaults(func=_cmd_serve)
+
+    p_html = sub.add_parser("export-html", help="Export assessment(s) as a portable, offline single-file HTML snapshot.")
+    p_html.add_argument("path", help="Assessment JSON file or directory.")
+    p_html.add_argument("--output", "-o", help="Optional output .html path (defaults to stdout).")
+    p_html.add_argument("--active-only", action="store_true", help="Exclude superseded, retracted, and rejected records.")
+    p_html.add_argument("--include-snapshots", action="store_true", help="Embed hydrated L2 snapshots for offline inspection.")
+    p_html.add_argument("--max-snapshot-bytes", type=int, default=DEFAULT_MAX_SNAPSHOT_BYTES, help="Max UTF-8 bytes per embedded snapshot (default: 65536).")
+    html_scope = p_html.add_mutually_exclusive_group()
+    html_scope.add_argument("--consumer-only", action="store_true", help="Bundle only the consumer stakeholder brief view (omits full/AI audit views).")
+    html_scope.add_argument("--blind-only", action="store_true", help="Bundle only blind review views and omit unmasked L0 claims/graph/calibration.")
+    p_html.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_html.set_defaults(func=_cmd_export_html)
 
     return parser
 

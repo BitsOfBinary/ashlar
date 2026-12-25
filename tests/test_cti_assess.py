@@ -37,7 +37,7 @@ class TestCtiAssess(unittest.TestCase):
 
     def test_all_examples_validate_cleanly(self) -> None:
         files = cti_assess.discover_assessment_files(EXAMPLES_DIR)
-        self.assertEqual(len(files), 7)
+        self.assertEqual(len(files), 8)
         for p in files:
             data = cti_assess.load_record(p)
             errs, warns = cti_assess.validate_record(data, p)
@@ -125,6 +125,17 @@ class TestCtiAssess(unittest.TestCase):
         self.assertEqual(rec006["tier"], 1)
         self.assertEqual(rec006["decision_context"]["decision_differential"], "low")
         self.assertEqual([a["technique"] for a in rec006["sat_artifacts"]], ["quality-of-info"])
+
+        # ASM-2026-007 demonstrates Source Intake / Multi-Question Fan-Out reusing ASM-2026-004's snapshot
+        _, rec007 = by_id_ver[("ASM-2026-007", 1)]
+        self.assertEqual(rec007["decision_context"]["requirement_ids"], ["PIR-01", "PIR-02"])
+        br_shared_snap = cti_assess.compute_blast_radius(
+            EXAMPLES_DIR, "snapshots/ASM-2026-004-E1.json", flag_needs_review=False
+        )
+        self.assertIn("ASM-2026-004", br_shared_snap["impacted_ids"])
+        self.assertIn("ASM-2026-007", br_shared_snap["impacted_ids"])
+        q_pir02 = cti_assess.query_index(EXAMPLES_DIR, requirement="PIR-02", refresh=False)
+        self.assertEqual({i["assessment_id"] for i in q_pir02["items"]}, {"ASM-2026-004", "ASM-2026-007"})
 
         # Calibration resolves ASM-2026-001 v2 outcome
         cal = cti_assess.compute_calibration(EXAMPLES_DIR)
@@ -2419,8 +2430,8 @@ class TestCtiAssess(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             eval_data = json.loads(proc.stdout)
-            self.assertEqual(eval_data["count"], 7)
-            self.assertEqual(eval_data["valid_count"], 7)
+            self.assertEqual(eval_data["count"], 8)
+            self.assertEqual(eval_data["valid_count"], 8)
 
             # load_record error branches
             bad_json = d / "bad.json"

@@ -370,8 +370,8 @@ class TestLifecycleAndCli(unittest.TestCase):
                 if diff_val is not None:
                     esc_rec["decision_context"]["decision_differential"] = diff_val
                 cti_assess.save_json(p_esc, esc_rec)
-                # Omitting alternative_considered AND A1 both fail under strict
-                s_esc, e_esc, _ = cti_assess.review_record(
+                # Omitting alternative_considered warns under strict; missing A1 still fails
+                s_esc, e_esc, w_esc = cti_assess.review_record(
                     p_esc,
                     decision="endorse",
                     reviewer="analyst:a",
@@ -383,8 +383,24 @@ class TestLifecycleAndCli(unittest.TestCase):
                     dry_run=True,
                 )
                 self.assertEqual(s_esc["verification_profile"], "strict", label)
-                self.assertTrue(any("alternative_considered" in e for e in e_esc), (label, e_esc))
+                self.assertFalse(any("alternative_considered" in e for e in e_esc), (label, e_esc))
+                self.assertTrue(any("alternative_considered" in w for w in w_esc), (label, w_esc))
                 self.assertTrue(any("high-fragility" in e and "A1" in e for e in e_esc), (label, e_esc))
+
+                # With A1 reviewed and alternative_considered omitted, strict endorse succeeds with warning
+                _, e_esc_ok, w_esc_ok = cti_assess.review_record(
+                    p_esc,
+                    decision="endorse",
+                    reviewer="analyst:a",
+                    rationale="Strict endorse with A1 checked and no optional alt.",
+                    verified_evidence_refs=["E1"],
+                    reviewed_assumption_ids=["A1"],
+                    alternative_considered=None,
+                    clearance=clr_val,
+                    dry_run=True,
+                )
+                self.assertEqual(e_esc_ok, [], (label, e_esc_ok))
+                self.assertTrue(any("alternative_considered" in w for w in w_esc_ok), (label, w_esc_ok))
 
             # 4. Tier 2 internal (non-high diff) requires alt; missing high-fragility KAC on endorse is warning
             shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")
@@ -423,7 +439,7 @@ class TestLifecycleAndCli(unittest.TestCase):
             ]
             cti_assess.save_json(p_t2, t2_rec)
 
-            # Missing alt fails on standard profile
+            # Missing alt now succeeds on standard (Tier 2) profile
             s_t2_noalt, e_t2_noalt, _ = cti_assess.review_record(
                 p_t2,
                 decision="endorse",
@@ -435,7 +451,21 @@ class TestLifecycleAndCli(unittest.TestCase):
                 dry_run=True,
             )
             self.assertEqual(s_t2_noalt["verification_profile"], "standard")
-            self.assertTrue(any("alternative_considered" in e for e in e_t2_noalt), e_t2_noalt)
+            self.assertEqual(e_t2_noalt, [], e_t2_noalt)
+            self.assertNotIn("alternative_considered", s_t2_noalt["verification"])
+
+            # Too-short alt (<10 chars) still fails on standard profile
+            _, e_t2_short, _ = cti_assess.review_record(
+                p_t2,
+                decision="endorse",
+                reviewer="analyst:a",
+                rationale="Short alt supplied.",
+                verified_evidence_refs=["E1"],
+                reviewed_assumption_ids=["A1"],
+                alternative_considered="short",
+                dry_run=True,
+            )
+            self.assertTrue(any("alternative_considered" in e for e in e_t2_short), e_t2_short)
 
             # Omitting high-fragility KAC warns on standard profile (no error)
             _, e_t2_warn, w_t2_warn = cti_assess.review_record(
@@ -498,7 +528,7 @@ class TestLifecycleAndCli(unittest.TestCase):
     def test_eval_tracks_single_source_tier23_count(self) -> None:
         ev_res = cti_assess.evaluate_assessments(EXAMPLES_DIR)
         # Counts active Tier 2/3 non-collection-gap single-source assessments (ASM-2026-002, 003, 005)
-        self.assertEqual(ev_res["single_source_tier23_count"], 3)
+        self.assertEqual(ev_res["single_source_tier23_count"], 4)
         by_id_ver = {f"{item['assessment_id']}@{item['path']}": item for item in ev_res["items"]}
         self.assertTrue(all("unique_source_count" in item for item in ev_res["items"]))
         self.assertEqual(by_id_ver["ASM-2026-002@unc6201-grimbolt-attribution.json"]["unique_source_count"], 1)
@@ -667,6 +697,326 @@ class TestLifecycleAndCli(unittest.TestCase):
                 t_rec = cti_assess.load_record(tp)
                 t_errs, _ = cti_assess.validate_record(t_rec, tp)
                 self.assertEqual(t_errs, [], (tp, t_errs))
+
+    def test_placeholder_helper_l0_model_source_and_batch_stamp(self) -> None:
+        self.assertTrue(cti_assess.is_placeholder_model("subagent"))
+        self.assertTrue(cti_assess.is_placeholder_model("subagent-r2"))
+        self.assertTrue(cti_assess.is_placeholder_model("unknown"))
+        self.assertFalse(cti_assess.is_placeholder_model("google/gemini-2.5-pro"))
+        self.assertFalse(cti_assess.is_placeholder_model(None))
+        self.assertFalse(cti_assess.is_placeholder_model(""))
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            snaps = d / "snapshots"
+            snaps.mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", snaps / "ASM-2026-006-E1.json")
+
+            def _make(fname: str, aid: str, model_val: str | None, status: str = "ai-candidate") -> Path:
+                r = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+                r["assessment_id"] = aid
+                r["status"] = status
+                r["provenance"]["model"] = model_val
+                r["provenance"]["model_source"] = "runtime" if model_val and model_val != "subagent" else None
+                out = d / fname
+                cti_assess.save_json(out, r)
+                return out
+
+            p_null = _make("a_null.json", "ASM-B-001", None)
+            p_ph = _make("b_ph.json", "ASM-B-002", "subagent-r2")
+            p_real = _make("c_real.json", "ASM-B-003", "anthropic/claude-opus-4-6")
+            p_term = _make("d_term.json", "ASM-B-004", None, status="superseded")
+
+            # L0 includes model_source when set and omits when None
+            l0_real = cti_assess.build_l0_entry(cti_assess.load_record(p_real), p_real, base_dir=d)
+            l0_null = cti_assess.build_l0_entry(cti_assess.load_record(p_null), p_null, base_dir=d)
+            self.assertEqual(l0_real["model_source"], "runtime")
+            self.assertNotIn("model_source", l0_null)
+
+            # Batch CLI: --dir --only-missing --include-placeholders updates null + placeholder, skips real + terminal
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cti_assess.main([
+                    "stamp-provenance", "--dir", str(d),
+                    "--only-missing", "--include-placeholders",
+                    "--no-env",
+                    "--model", "google/gemini-2.5-pro",
+                    "--reasoning-effort", "high",
+                    "--execution-mode", "isolated-subagents",
+                ])
+            self.assertEqual(rc, 0)
+            res = json.loads(buf.getvalue())
+            updated_ids = {u["assessment_id"] for u in res["updated"]}
+            skipped_ids = {s["assessment_id"] for s in res["skipped"]}
+            self.assertEqual(updated_ids, {"ASM-B-001", "ASM-B-002"})
+            self.assertEqual(skipped_ids, {"ASM-B-003", "ASM-B-004"})
+            self.assertEqual(res["failed"], [])
+
+            self.assertEqual(cti_assess.load_record(p_null)["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(cti_assess.load_record(p_null)["provenance"]["model_source"], "user-declared")
+            self.assertEqual(cti_assess.load_record(p_ph)["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(cti_assess.load_record(p_real)["provenance"]["model"], "anthropic/claude-opus-4-6")
+            self.assertIsNone(cti_assess.load_record(p_term)["provenance"]["model"])
+
+    def test_runtime_model_parsing_auto_detect_and_hook_handler(self) -> None:
+        # 1) parse_runtime_model_string normalization
+        cases = [
+            ("gemini-4-neon-high", ("google/gemini-4-neon", "high")),
+            ("gemini-helium-high", ("google/gemini-helium", "high")),
+            ("gemini-2.5-pro-xhigh", ("google/gemini-2.5-pro", "max")),
+            ("claude-opus-4-6-high", ("anthropic/claude-opus-4-6", "high")),
+            ("gpt-5.2-medium", ("openai/gpt-5.2", "medium")),
+            ("o3-high", ("openai/o3", "high")),
+            ("google/gemini-2.5-pro", ("google/gemini-2.5-pro", None)),
+            ("llama3.3", ("llama3.3", None)),
+            ("auto", (None, None)),
+            ("subagent", (None, None)),
+            ("unknown", (None, None)),
+            (None, (None, None)),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(cti_assess.parse_runtime_model_string(raw), expected, raw)
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            snaps = d / "snapshots"
+            snaps.mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", snaps / "ASM-2026-006-E1.json")
+
+            def _make(fname: str, aid: str, model_val: str | None = None, author_type: str = "ai") -> Path:
+                r = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+                r["assessment_id"] = aid
+                r["provenance"]["author_type"] = author_type
+                r["provenance"]["model"] = model_val
+                r["provenance"]["reasoning_effort"] = None
+                r["provenance"]["model_source"] = None
+                r["provenance"]["execution_mode"] = None
+                if author_type == "human":
+                    r["status"] = "human-authored"
+                    r["judgment"]["ai_judgment"] = None
+                    r["judgment"]["effective_judgment"]["set_by"] = "human-authored"
+                out = d / fname
+                cti_assess.save_json(out, r)
+                return out
+
+            p_target = _make("rt-target.json", "ASM-RT-1", None)
+            p_ph = _make("rt-placeholder.json", "ASM-RT-2", "subagent")
+            p_keep = _make("rt-keep.json", "ASM-RT-3", "anthropic/claude-opus-4-6")
+            p_human = _make("rt-human.json", "ASM-RT-4", None, author_type="human")
+
+            # Dual-model transcript (plan model + execution model that wrote rt-target.json)
+            tr_single = d / "transcript-single.jsonl"
+            tr_single.write_text(
+                "\n".join([
+                    json.dumps({"step_index": 1, "model": "gemini-4-neon-high", "tool_calls": [{"name": "read_file", "args": {}}]}),
+                    json.dumps({"step_index": 2, "model": "gemini-helium-high", "tool_calls": [{"name": "write_file", "args": {"Path": str(p_target)}}]}),
+                    json.dumps({"step_index": 3, "model": "gemini-4-neon-high", "tool_calls": []}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            rt_single = cti_assess.detect_runtime_provenance(p_target, transcript_path=tr_single)
+            self.assertEqual(rt_single["model"], "google/gemini-helium")
+            self.assertEqual(rt_single["reasoning_effort"], "high")
+            self.assertEqual(rt_single["model_source"], "runtime")
+            self.assertEqual(rt_single["execution_mode"], "single-context")
+
+            # Transcript with invoke_subagent reports isolated-subagents
+            tr_sub = d / "transcript-sub.jsonl"
+            tr_sub.write_text(
+                "\n".join([
+                    json.dumps({"step_index": 1, "model": "gemini-4-neon-high", "tool_calls": [{"name": "invoke_subagent", "args": {}}]}),
+                    json.dumps({"step_index": 2, "model": "gemini-helium-high", "tool_calls": [{"name": "write_file", "args": {"Path": str(p_target)}}]}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            rt_sub = cti_assess.detect_runtime_provenance(p_target, transcript_path=tr_sub)
+            self.assertEqual(rt_sub["execution_mode"], "isolated-subagents")
+
+            # --auto stamps unset & placeholder, preserves existing valid model, skips human-authored
+            env_clean = {k: v for k, v in os.environ.items() if not k.startswith("ASHLAR_") and not k.startswith("ANTIGRAVITY_")}
+            with unittest.mock.patch.dict(os.environ, env_clean, clear=True):
+                s_ok, e_ok, _ = cti_assess.stamp_provenance_record(p_target, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_ok, [])
+                self.assertTrue(s_ok["saved"])
+                self.assertEqual(s_ok["provenance"]["model"], "google/gemini-helium")
+                self.assertEqual(s_ok["provenance"]["reasoning_effort"], "high")
+                self.assertEqual(s_ok["provenance"]["model_source"], "runtime")
+                self.assertEqual(s_ok["provenance"]["execution_mode"], "single-context")
+
+                s_ph, e_ph, _ = cti_assess.stamp_provenance_record(p_ph, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_ph, [])
+                self.assertTrue(s_ph["saved"])
+                self.assertEqual(s_ph["provenance"]["model"], "google/gemini-4-neon")
+
+                _, e_keep, _ = cti_assess.stamp_provenance_record(p_keep, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_keep, [])
+                self.assertEqual(cti_assess.load_record(p_keep)["provenance"]["model"], "anthropic/claude-opus-4-6")
+                self.assertEqual(cti_assess.load_record(p_keep)["provenance"]["execution_mode"], "single-context")
+
+                s_hu, e_hu, _ = cti_assess.stamp_provenance_record(p_human, from_runtime=True, transcript_path=tr_single)
+                self.assertEqual(e_hu, [])
+                self.assertFalse(s_hu["saved"])
+                self.assertEqual(s_hu["skipped_reason"], "human-authored assessment")
+
+                # No env and no transcript -> clean exit 0 no-op
+                p_noop = _make("rt-noop.json", "ASM-RT-5", None)
+                buf_noop = io.StringIO()
+                with contextlib.redirect_stdout(buf_noop):
+                    rc_noop = cti_assess.main(["stamp-provenance", str(p_noop), "--auto", "--no-env"])
+                self.assertEqual(rc_noop, 0)
+                self.assertEqual(json.loads(buf_noop.getvalue())["skipped_reason"], "no runtime provenance detected")
+
+            # --from-hook stamps an incomplete ACH draft, ignores protected & non-assessment files
+            p_draft = _make("rt-draft.json", "ASM-RT-6", None)
+            draft_rec = cti_assess.load_record(p_draft)
+            draft_rec["sat_artifacts"] = [{"technique": "ach", "hypotheses": [{"id": "H1", "label": "Only"}]}]
+            cti_assess.save_json(p_draft, draft_rec)
+
+            hook_payload = json.dumps({
+                "toolCall": {"name": "write_file", "args": {"Path": str(p_draft)}},
+                "transcriptPath": str(tr_single),
+                "modelName": "auto",
+                "cwd": str(d),
+            })
+            out_buf = io.StringIO()
+            with unittest.mock.patch.object(sys, "stdin", io.StringIO(hook_payload)), contextlib.redirect_stdout(out_buf):
+                rc_hook = cti_assess.main(["stamp-provenance", "--from-hook"])
+            self.assertEqual(rc_hook, 0)
+            self.assertEqual(json.loads(out_buf.getvalue()), {})
+            self.assertEqual(cti_assess.load_record(p_draft)["provenance"]["model"], "google/gemini-4-neon")
+            self.assertEqual(cti_assess.load_record(p_draft)["provenance"]["model_source"], "runtime")
+
+            # Protected example file & non-assessment JSON are untouched
+            ex_file = EXAMPLES_DIR / "clickfix-lure-triage.json"
+            ex_before = ex_file.read_text(encoding="utf-8")
+            other_json = d / "misc.json"
+            other_json.write_text('{"hello": "world"}', encoding="utf-8")
+            for skip_target in (ex_file, other_json):
+                skip_payload = json.dumps({
+                    "toolCall": {"name": "write_file", "args": {"Path": str(skip_target)}},
+                    "transcriptPath": str(tr_single),
+                    "cwd": str(d),
+                })
+                ob = io.StringIO()
+                with unittest.mock.patch.object(sys, "stdin", io.StringIO(skip_payload)), contextlib.redirect_stdout(ob):
+                    self.assertEqual(cti_assess.main(["stamp-provenance", "--from-hook"]), 0)
+                self.assertEqual(json.loads(ob.getvalue()), {})
+            self.assertEqual(ex_file.read_text(encoding="utf-8"), ex_before)
+            self.assertEqual(other_json.read_text(encoding="utf-8"), '{"hello": "world"}')
+
+    def test_multi_assessment_shared_sources_pir_query_and_blast_radius(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            snaps = d / "snapshots"
+            snaps.mkdir()
+            raw_src = d / "inputs" / "vendor-a.md"
+            raw_src.parent.mkdir()
+            raw_src.write_text(
+                "# Vendor A Incident Report\nNeutral factual observation for shared snapshot tests.\n",
+                encoding="utf-8",
+            )
+            snap_out = snaps / "src-2026-12-vendor-a.md"
+            snap_meta = cti_assess.create_snapshot(raw_src, snap_out, base_dir=d)
+            self.assertEqual(snap_meta["snapshot_ref"], "snapshots/src-2026-12-vendor-a.md")
+
+            base = copy.deepcopy(cti_assess.load_record(FIXTURES_DIR / "team-governed-resolved.json"))
+            for rv in base.get("reviews") or []:
+                rv.pop("audit_hash", None)
+            # Use valid non-fragment URLs or fragments on distinct sibling records sharing one snapshot
+            m1 = copy.deepcopy(base)
+            m1["assessment_id"] = "ASM-MULTI-1"
+            m1["tier"] = 3
+            m1["claim"]["type"] = "capability"
+            m1["decision_context"]["requirement_ids"] = ["PIR-01", "PIR-03"]
+            m1["evidence"][0]["source_ref"] = "https://vendor.example/blog/incident#part1"
+            m1["evidence"][0]["source_group"] = "vendor-a"
+            m1["evidence"][0]["snapshot_ref"] = snap_meta["snapshot_ref"]
+            m1["evidence"][0]["content_hash"] = snap_meta["content_hash"]
+            m1["evidence"][0]["captured_at"] = "2026-12-10T09:00:00Z"
+            m1["provenance"]["input_refs"] = [snap_meta["snapshot_ref"]]
+            m1["links"] = []
+
+            m2 = copy.deepcopy(base)
+            m2["assessment_id"] = "ASM-MULTI-2"
+            m2["tier"] = 2
+            m2["claim"]["type"] = "exposure"
+            m2["decision_context"]["requirement_ids"] = ["PIR-01"]
+            m2["evidence"][0]["source_ref"] = "https://vendor.example/blog/incident#part2"
+            m2["evidence"][0]["source_group"] = "vendor-a"
+            m2["evidence"][0]["snapshot_ref"] = snap_meta["snapshot_ref"]
+            m2["evidence"][0]["content_hash"] = snap_meta["content_hash"]
+            m2["evidence"][0]["captured_at"] = "2026-12-10T09:00:00Z"
+            m2["provenance"]["input_refs"] = [snap_meta["snapshot_ref"]]
+            m2["links"] = []
+
+            other = copy.deepcopy(base)
+            other["assessment_id"] = "ASM-OTHER-1"
+            other["decision_context"].pop("requirement_ids", None)
+            other["evidence"][0]["source_ref"] = "https://other.example/report"
+            other["evidence"][0]["source_group"] = "other-vendor"
+            other["provenance"]["input_refs"] = ["https://other.example/report"]
+            other["links"] = []
+
+            cti_assess.save_json(d / "m1.json", m1)
+            cti_assess.save_json(d / "m2.json", m2)
+            cti_assess.save_json(d / "other.json", other)
+
+            # L0 projection omits requirement_ids when absent and keeps overhead bounded when present
+            l0_other = cti_assess.build_l0_entry(other, d / "other.json", base_dir=d)
+            l0_m1 = cti_assess.build_l0_entry(m1, d / "m1.json", base_dir=d)
+            m1_no_req = copy.deepcopy(m1)
+            m1_no_req["decision_context"].pop("requirement_ids", None)
+            l0_m1_no_req = cti_assess.build_l0_entry(m1_no_req, d / "m1.json", base_dir=d)
+            self.assertNotIn("requirement_ids", l0_other)
+            self.assertEqual(l0_m1["requirement_ids"], ["PIR-01", "PIR-03"])
+            self.assertLessEqual(l0_m1["approx_tokens"] - l0_m1_no_req["approx_tokens"], 25)
+
+            # query_index --requirement exact case-insensitive match
+            q_p1 = cti_assess.query_index(d, requirement="pir-01", refresh=True)
+            self.assertEqual({i["assessment_id"] for i in q_p1["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            q_p3 = cti_assess.query_index(d, requirement="PIR-03")
+            self.assertEqual([i["assessment_id"] for i in q_p3["items"]], ["ASM-MULTI-1"])
+            self.assertEqual(cti_assess.query_index(d, requirement="PIR-0")["match_count"], 0)
+
+            # query_index --source matches URL substring, grp:<group>, and shared snapshot_ref
+            q_url = cti_assess.query_index(d, source="vendor.example/blog/incident")
+            self.assertEqual({i["assessment_id"] for i in q_url["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            q_grp = cti_assess.query_index(d, source="grp:vendor-a")
+            self.assertEqual({i["assessment_id"] for i in q_grp["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            q_snap = cti_assess.query_index(d, source="snapshots/src-2026-12-vendor-a.md")
+            self.assertEqual({i["assessment_id"] for i in q_snap["items"]}, {"ASM-MULTI-1", "ASM-MULTI-2"})
+            self.assertEqual(cti_assess.query_index(d, source="nonexistent-vendor")["match_count"], 0)
+
+            # CLI query flags work end-to-end
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc = cti_assess.main(
+                    ["query", "--dir", str(d), "--requirement", "PIR-03", "--source", "vendor.example"]
+                )
+            self.assertEqual(rc, 0)
+            cli_res = json.loads(out_buf.getvalue())
+            self.assertEqual([i["assessment_id"] for i in cli_res["items"]], ["ASM-MULTI-1"])
+
+            # eval validates all 3 records and recognizes shared snapshot with zero orphans
+            ev_res = cti_assess.evaluate_assessments(d)
+            self.assertEqual(ev_res["valid_count"], 3, ev_res)
+            self.assertEqual(ev_res["orphaned_snapshots_count"], 0, ev_res)
+            for item in ev_res["items"]:
+                self.assertEqual(item["error_count"], 0, item)
+
+            # blast-radius on base URL matches #fragment siblings without hitting ASM-OTHER-1
+            br_url = cti_assess.compute_blast_radius(d, "https://vendor.example/blog/incident")
+            self.assertEqual(sorted(br_url["impacted_ids"]), ["ASM-MULTI-1", "ASM-MULTI-2"])
+            self.assertNotIn("ASM-OTHER-1", br_url["impacted_ids"])
+
+            # blast-radius on shared snapshot atomically flags both active siblings
+            br_snap = cti_assess.compute_blast_radius(
+                d, "snapshots/src-2026-12-vendor-a.md", flag_needs_review=True
+            )
+            self.assertEqual(sorted(br_snap["flagged_needs_review"]), ["ASM-MULTI-1", "ASM-MULTI-2"])
+            self.assertEqual(cti_assess.load_record(d / "m1.json")["status"], "needs-review")
+            self.assertEqual(cti_assess.load_record(d / "m2.json")["status"], "needs-review")
+            self.assertEqual(cti_assess.load_record(d / "other.json")["status"], "endorsed")
 
 
 if __name__ == "__main__":

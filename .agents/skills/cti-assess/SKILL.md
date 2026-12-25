@@ -108,7 +108,7 @@ Produces validated `v0.1.0` Assessment Objects matching `schema/assessment.schem
 | Start review (`-> in-review`) | `python scripts/cti_assess.py start-review <file>` |
 | Human review & sign-off (`endorse`/`amend`/`reject`/`defer`/`retract`) | `python scripts/cti_assess.py review <file> --decision ...` (or `--interactive`) |
 | Mint `v+1` & mark old `superseded` | `python scripts/cti_assess.py supersede <old.json> --out <new.json> --reviewer <id> --rationale "..."` |
-| Stamp model/effort provenance | `python scripts/cti_assess.py stamp-provenance <file> [--model ... --reasoning-effort ... --execution-mode ...]` (reads `ASHLAR_*` env vars by default) |
+| Stamp model/effort provenance | `python scripts/cti_assess.py stamp-provenance <file>... \| --dir <dir> [--only-missing [--include-placeholders]] [--model ... --reasoning-effort ... --execution-mode ...]` (reads `ASHLAR_*` env vars by default) |
 | Record calibration outcome | `python scripts/cti_assess.py resolve <file> --outcome confirmed\|falsified\|prevented-by-action\|indeterminate --note "..."` |
 | Assumption / source / snapshot blast-radius check | `python scripts/cti_assess.py blast-radius --target "<ASM-ID>#A1\|https://...\|snapshots/...\|grp:<group>" --dir <working_dir> [--flag-needs-review]` |
 | Process & Brier calibration | `python scripts/cti_assess.py calibration --dir <working_dir>` |

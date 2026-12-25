@@ -59,7 +59,6 @@ WINDOWS_RESERVED_STEMS: set[str] = {
 }
 MAX_PREVIEW_HYPOTHESES = 12
 MAX_PREVIEW_ROWS = 200
-MAX_GRAPH_SOURCE_HUBS_DEFAULT = 8
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -728,55 +727,6 @@ def _hydrate_single_snapshot(
     }
 
 
-def _assign_graph_layout(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> None:
-    """Assign deterministic layered (x, y) coordinates for readable SVG rendering."""
-    incoming_from_asm: set[str] = set()
-    outgoing_to_asm: set[str] = set()
-    node_by_id = {n["id"]: n for n in nodes}
-    for e in edges:
-        if e["rel"] in {"depends_on", "cites_assessment", "supported_by", "contradicts", "challenges", "refines", "supersedes"}:
-            src_n = node_by_id.get(e["source"])
-            tgt_n = node_by_id.get(e["target"])
-            if tgt_n and tgt_n["kind"] == "assessment":
-                if src_n and src_n["kind"] in {"assessment", "assumption"}:
-                    incoming_from_asm.add(tgt_n["id"])
-                    if src_n["kind"] == "assessment":
-                        outgoing_to_asm.add(src_n["id"])
-
-    cols: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    for n in nodes:
-        kind = n["kind"]
-        if kind == "source_group":
-            col = 0
-        elif kind == "assumption":
-            col = 2
-        elif kind == "external":
-            col = 4
-        elif kind == "assessment":
-            if n["id"] in incoming_from_asm and n["id"] not in outgoing_to_asm:
-                col = 3
-            elif n["id"] in outgoing_to_asm:
-                col = 1
-            else:
-                col = 3 if not n.get("is_active") else 1
-        else:
-            col = 3
-        cols[col].append(n)
-
-    used_cols = sorted(cols.keys())
-    col_x = {c: 130 + idx * 270 for idx, c in enumerate(used_cols)}
-    max_rows = max((len(cols[c]) for c in used_cols), default=1)
-    row_step = 74
-    canvas_h = max(380, max_rows * row_step + 76)
-    for c in used_cols:
-        items = sorted(cols[c], key=lambda item: item["id"])
-        step = max(row_step, (canvas_h - 68) / max(len(items), 1))
-        start_y = (canvas_h - step * (len(items) - 1)) / 2 if len(items) > 1 else canvas_h / 2
-        for i, item in enumerate(items):
-            item["x"] = col_x[c]
-            item["y"] = round(start_y + i * step)
-
-
 def build_workspace_graph(
     directory: Path,
     *,
@@ -825,24 +775,60 @@ def build_workspace_graph(
             for ev in (rec.get("evidence") or [])
             if isinstance(ev, dict) and ((ev.get("source_grading") or {}).get("derived_from") or [])
         )
+        ev_refs: list[dict[str, str]] = []
+        for ev in rec.get("evidence") or []:
+            if not isinstance(ev, dict):
+                continue
+            sref = str(ev.get("source_ref") or "").strip()
+            snap_ref = str(ev.get("snapshot_ref") or "").strip()
+            if sref or snap_ref:
+                entry: dict[str, str] = {"id": str(ev.get("id") or "?")}
+                if sref:
+                    entry["source_ref"] = sref
+                if snap_ref:
+                    entry["snapshot_ref"] = snap_ref
+                ev_refs.append(entry)
+        interop_obj = rec.get("interop")
+        stix_refs = [
+            str(sr).strip()
+            for sr in (interop_obj.get("stix_refs") or [])
+            if isinstance(sr, str) and sr.strip()
+        ] if isinstance(interop_obj, dict) else []
+
+        kac_count = 0
+        high_risk_kac_count = 0
+        for art in rec.get("sat_artifacts") or []:
+            if isinstance(art, dict) and art.get("technique") == "kac":
+                for a in art.get("assumptions") or []:
+                    if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"]:
+                        kac_count += 1
+                        if str(a.get("fragility") or "") == "high":
+                            high_risk_kac_count += 1
+
         # Keep unreviewed titles neutral (prefer explicit title or short question)
         display_title = (
             claim.get("title")
             or (claim.get("question") if status in UNREVIEWED_GATE_STATUSES else claim.get("statement"))
             or claim.get("type", "")
         )
+        full_title = str(display_title).strip()
         nodes_map[node_id] = {
             "id": node_id,
             "assessment_id": aid,
             "version": ver,
             "kind": "assessment",
             "label": f"{aid} (v{ver})",
-            "sub": str(display_title)[:44],
+            "sub": full_title[:60],
+            "full_title": full_title,
             "status": status,
             "tier": rec.get("tier"),
             "claim_type": claim.get("type"),
             "unique_source_count": cti_assess.compute_unique_source_count(rec),
             "derived_count": derived_cnt,
+            "kac_count": kac_count,
+            "high_risk_kac_count": high_risk_kac_count,
+            "evidence_refs": ev_refs,
+            "stix_refs": stix_refs,
             "is_active": is_active,
             "path": _rel_display_path(p, directory),
         }
@@ -859,6 +845,8 @@ def build_workspace_graph(
                     "kind": "assumption",
                     "label": anchor_node_id,
                     "sub": "Assumption anchor",
+                    "statement": "",
+                    "impact_if_wrong": "",
                     "fragility": "unknown",
                     "status": "unverified",
                     "parent_id": active_node_by_aid.get(base_id) or (latest_node_by_aid[base_id][1] if base_id in latest_node_by_aid else None),
@@ -923,15 +911,20 @@ def build_workspace_graph(
                         if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"]:
                             a_node_id = f"{aid}#{a['id']}"
                             frag = str(a.get("fragility") or "unknown")
+                            a_status = str(a.get("status") or "unverified")
+                            stmt = str(a.get("statement") or "").strip()
+                            impact = str(a.get("impact_if_wrong") or "").strip()
                             nodes_map[a_node_id] = {
                                 "id": a_node_id,
                                 "assessment_id": aid,
                                 "assumption_id": a["id"],
                                 "kind": "assumption",
                                 "label": a_node_id,
-                                "sub": f"{frag.upper()} KAC ({a.get('status') or 'unverified'})",
+                                "sub": stmt[:60] if stmt else f"{frag.upper()} KAC ({a_status})",
+                                "statement": stmt,
+                                "impact_if_wrong": impact,
                                 "fragility": frag,
-                                "status": str(a.get("status") or "unverified"),
+                                "status": a_status,
                                 "parent_id": node_id,
                             }
                             _add_edge(node_id, a_node_id, "has_assumption", "kac")
@@ -951,19 +944,39 @@ def build_workspace_graph(
             else:
                 _add_edge(t_node, node_id, rel, rel, str(lk.get("note") or ""))
 
+    sg_assessments: dict[str, set[str]] = defaultdict(set)
     for (sg_node_id, asm_node_id), ev_ids in sorted(sg_edges_acc.items()):
-        lbl = f"{ev_ids[0]}..{ev_ids[-1]}" if len(ev_ids) > 2 else ",".join(ev_ids)
-        _add_edge(sg_node_id, asm_node_id, "source_group", lbl)
+        sg_assessments[sg_node_id].add(asm_node_id)
+        lbl = f"{len(ev_ids)} refs" if len(ev_ids) > 1 else "1 ref"
+        note = ", ".join(ev_ids)
+        _add_edge(sg_node_id, asm_node_id, "source_group", lbl, note)
+
+    # Annotate sharing metadata for client-side filtering & inspector UI
+    assump_refs: dict[str, set[str]] = defaultdict(set)
+    for e in edges:
+        src_n = nodes_map.get(e["source"])
+        tgt_n = nodes_map.get(e["target"])
+        if src_n and src_n["kind"] == "assumption" and tgt_n and tgt_n["kind"] == "assessment":
+            if tgt_n["id"] != src_n.get("parent_id"):
+                assump_refs[src_n["id"]].add(tgt_n["id"])
+
+    for nid, n in nodes_map.items():
+        if n["kind"] == "assumption":
+            ref_cnt = len(assump_refs.get(nid, set()))
+            n["referenced_by_count"] = ref_cnt
+            n["is_shared"] = ref_cnt > 0
+        elif n["kind"] == "source_group":
+            acnt = len(sg_assessments.get(nid, set()))
+            n["assessment_count"] = acnt
+            n["is_shared"] = acnt >= 2
+            n["sub"] = f"Shared by {acnt} assessments" if acnt >= 2 else "Used by 1 assessment"
 
     nodes = list(nodes_map.values())
-    _assign_graph_layout(nodes, edges)
-    max_x = max((n.get("x", 0) for n in nodes), default=600)
-    max_y = max((n.get("y", 0) for n in nodes), default=360)
     return {
         "nodes": nodes,
         "edges": edges,
-        "width": max(920, max_x + 150),
-        "height": max(380, max_y + 72),
+        "width": 920,
+        "height": 380,
     }
 
 
@@ -1498,6 +1511,74 @@ def _make_handler(ctx: dict[str, Any]) -> type[http.server.BaseHTTPRequestHandle
                             _refresh_index(directory)
                             self._invalidate_cache()
                     self._send_json(200, res)
+                    return
+
+                if path == "/api/provenance/batch":
+                    raw_targets = body.get("targets")
+                    if not isinstance(raw_targets, list) or not raw_targets or len(raw_targets) > 500:
+                        self._send_json(400, {"error": "targets must be a non-empty list of up to 500 assessment references."})
+                        return
+                    parsed_targets: list[tuple[str, int | None]] = []
+                    for t in raw_targets:
+                        if not isinstance(t, dict) or not str(t.get("assessment_id") or "").strip():
+                            self._send_json(400, {"error": "Each target must be an object with a non-empty 'assessment_id'."})
+                            return
+                        t_aid = str(t["assessment_id"]).strip()
+                        t_ver = self._parse_version_param(t.get("version"))
+                        parsed_targets.append((t_aid, t_ver))
+
+                    clear_model = bool(body.get("clear_model", False))
+                    force = bool(body.get("force", False))
+                    dry_run = bool(body.get("dry_run", False))
+                    b_model = str(body.get("model")).strip() if body.get("model") is not None else None
+                    b_effort = str(body.get("reasoning_effort")).strip() if body.get("reasoning_effort") is not None else None
+                    b_msrc = str(body.get("model_source")).strip() if body.get("model_source") is not None else None
+                    b_emode = str(body.get("execution_mode")).strip() if body.get("execution_mode") is not None else None
+                    b_agent = str(body.get("agent_id")).strip() if body.get("agent_id") is not None else None
+                    b_model = b_model or None
+                    b_effort = b_effort or None
+                    b_msrc = b_msrc or None
+                    b_emode = b_emode or None
+                    b_agent = b_agent or None
+
+                    if clear_model and (b_model is not None or b_effort is not None):
+                        self._send_json(400, {"error": "clear_model cannot be combined with model or reasoning_effort."})
+                        return
+                    if not clear_model and all(v is None for v in (b_model, b_effort, b_msrc, b_emode, b_agent)):
+                        self._send_json(400, {"error": "Provide at least one provenance field to stamp, or set clear_model=true."})
+                        return
+
+                    with write_lock:
+                        resolved_paths: list[Path] = []
+                        seen_paths: set[Path] = set()
+                        for t_aid, t_ver in parsed_targets:
+                            p_t, _rec_t = self._find_cached(t_aid, t_ver)
+                            p_res = p_t.resolve()
+                            if p_res in seen_paths:
+                                continue
+                            if not self._require_writable(p_res):
+                                return
+                            seen_paths.add(p_res)
+                            resolved_paths.append(p_res)
+
+                        res = cti_assess.stamp_provenance_batch(
+                            resolved_paths,
+                            model=b_model,
+                            reasoning_effort=b_effort,
+                            model_source=b_msrc,
+                            execution_mode=b_emode,
+                            agent_id=b_agent,
+                            from_env=False,
+                            clear_model=clear_model,
+                            force=force,
+                            dry_run=dry_run,
+                            schema_path=schema_path,
+                        )
+                        if not dry_run and any(u.get("saved") for u in res.get("updated") or []):
+                            _refresh_index(directory)
+                            self._invalidate_cache()
+                    code = 422 if (res.get("failed") and not res.get("updated")) else 200
+                    self._send_json(code, res)
                     return
 
                 m_action = re.fullmatch(
@@ -2159,6 +2240,7 @@ __ASHLAR_META_CSP__
   .field label, .field-label { font-weight: 600; font-size: 12px; color: var(--muted); }
   .errbox { padding: 10px 12px; border: 1px solid var(--error); border-radius: 6px; background: var(--error-bg); color: var(--error); font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
   .warnbox { padding: 10px 12px; border: 1px solid var(--warning); border-radius: 6px; background: var(--warning-bg); color: var(--warning); font-size: 12.5px; margin-top: 10px; overflow-wrap: anywhere; }
+  .okbox { padding: 10px 12px; border: 1px solid var(--success); border-radius: 6px; background: var(--info-bg); color: var(--success); font-size: 12.5px; margin-top: 10px; overflow-wrap: anywhere; }
 
   /* Option cards for Step 3 blind choice */
   .opt-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
@@ -2197,6 +2279,11 @@ __ASHLAR_META_CSP__
     overflow: auto; max-height: 64vh; border: 1px solid var(--border);
     border-radius: 8px; background: var(--bg); padding: 8px;
   }
+  .graph-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .graph-legend { margin-top: 10px; gap: 10px 14px; }
+  .inspector-grid { margin-top: 12px; }
+  .inspector-item { display: flex; flex-direction: column; gap: 4px; }
+  .node-g.is-seed rect:first-of-type { stroke: var(--primary); stroke-width: 2.8; }
   svg text { font-size: 12px; }
   .node-g { cursor: pointer; }
   .node-g:hover rect { stroke-width: 2.5; }
@@ -2206,6 +2293,7 @@ __ASHLAR_META_CSP__
   .swatch.warn { background: var(--warning); }
   .swatch.ok { background: var(--success); }
   .swatch.err { background: var(--error); }
+  .swatch.pri { background: var(--primary); }
   .swatch.c3 { background: var(--chart-3); }
   .swatch.c1 { background: var(--chart-1); }
 
@@ -2315,7 +2403,7 @@ __ASHLAR_META_CSP__
             </select>
             <select id="fEffort" aria-label="Filter by reasoning effort" data-change-action="render-archive" style="flex:1; min-width:0;">
               <option value="all">All efforts</option>
-              <option value="__unset__">Unset / none</option>
+              <option value="__unset__">Unset (null)</option>
               <option value="none">none</option>
               <option value="low">low</option>
               <option value="medium">medium</option>
@@ -2347,20 +2435,24 @@ __ASHLAR_META_CSP__
 
       <section id="viewGraph" role="tabpanel" aria-labelledby="tabGraph" class="hidden">
         <div class="card">
-          <div class="between" style="margin-bottom:10px;">
-            <div>
+          <div class="between" style="margin-bottom:10px; align-items:flex-start;">
+            <div style="flex:1; min-width:260px;">
               <h1 class="page-title" style="font-size:17px;">Assessment Connections &amp; Impact Map</h1>
-              <div class="muted small">Click or press Enter on any assessment, assumption anchor (<span class="mono">#A#</span>), or source hub to see what depends on it.</div>
+              <div class="muted small" style="margin-top:2px;">Arrows show impact flow (left &rarr; right): if an item on the left changes or is invalidated, items on the right may need re-checking. Click any node to inspect what it relies on and what depends on it.</div>
             </div>
             <div class="row">
-              <input id="blastInput" type="text" class="mono" aria-label="Trace target ID or URI" placeholder="ASM-2026-002#A3 or URI" style="width:205px;" />
+              <input id="blastInput" type="text" class="mono" list="blastSuggestions" aria-label="Trace target ID or URI" placeholder="Assessment ID, #A# anchor, or grp:source" style="width:240px;" />
+              <datalist id="blastSuggestions"></datalist>
               <button class="primary" data-action="blast-trace">Trace</button>
               <button class="secondary" data-action="blast-clear">Reset</button>
             </div>
           </div>
-          <div class="row muted small" style="margin-bottom:10px; gap:14px;">
-            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gActiveOnly" data-change-action="graph-opts" /> Active assessments only</label>
-            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gShowSources" data-change-action="graph-opts" /> Show source publisher hubs</label>
+          <div class="row muted small" style="margin-bottom:10px; gap:10px 14px;">
+            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gActiveOnly" data-change-action="graph-opts" /> Active only</label>
+            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gShowSources" data-change-action="graph-opts" /> Shared source hubs</label>
+            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gShowUnlinked" data-change-action="graph-opts" /> Show standalone</label>
+            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gShowAllAssumptions" data-change-action="graph-opts" /> Show all local assumptions</label>
+            <label class="row" style="gap:5px; cursor:pointer;"><input type="checkbox" id="gFocusSelected" data-change-action="graph-opts" /> Focus selected</label>
             <div class="row" style="gap:4px;">
               <button class="primary small" aria-pressed="true" data-action="graph-zoom" data-zoom="fit">Fit width</button>
               <button class="secondary small" aria-pressed="false" data-action="graph-zoom" data-zoom="100">100%</button>
@@ -2369,20 +2461,23 @@ __ASHLAR_META_CSP__
           </div>
           <div id="graphEmptyNote" class="subbox muted small hidden" style="margin-bottom:10px;"></div>
           <div id="graphWrap" class="graph-wrap" tabindex="0" role="region" aria-label="Scrollable assessment dependency graph">
-            <svg id="graphSvg" role="group" aria-label="Assessment dependency and impact graph" viewBox="0 0 920 400" style="width:100%; min-width:680px; height:auto; display:block;"></svg>
+            <svg id="graphSvg" role="group" aria-label="Assessment dependency and impact graph" viewBox="0 0 920 360" style="width:100%; min-width:680px; height:auto; display:block;"></svg>
           </div>
-          <div class="row muted small" style="margin-top:10px; gap:14px;">
+          <div id="graphStandaloneTray" class="hidden" style="margin-top:10px;"></div>
+          <div class="row muted small graph-legend">
             <span class="legend-item"><span class="swatch warn" aria-hidden="true"></span><span style="color:var(--warning);">waiting / needs re-check (dashed)</span></span>
             <span class="legend-item"><span class="swatch ok" aria-hidden="true"></span><span style="color:var(--success);">approved (solid)</span></span>
             <span class="legend-item"><span class="swatch err" aria-hidden="true"></span><span style="color:var(--error);">missing evidence / rejected (double)</span></span>
             <span class="legend-item"><span class="swatch dot c3" aria-hidden="true"></span><span style="color:var(--chart-3);">shared assumption</span></span>
-            <span class="legend-item"><span class="swatch dot c1" aria-hidden="true"></span><span style="color:var(--chart-1);">source publisher</span></span>
+            <span class="legend-item"><span class="swatch dot c1" aria-hidden="true"></span><span style="color:var(--chart-1);">shared source / upstream</span></span>
+            <span class="legend-item"><span class="swatch pri" aria-hidden="true"></span><span style="color:var(--primary-text);">selected / downstream impact</span></span>
           </div>
         </div>
         <div id="blastPanel" class="card" role="status" aria-live="polite"></div>
       </section>
 
       <section id="viewModels" role="tabpanel" aria-labelledby="tabModels" class="hidden"></section>
+      <datalist id="modelSuggestions"></datalist>
 
       <section id="viewGuide" aria-label="How Ashlar CTI Review Works" class="hidden">
         <div class="between" style="margin-bottom:14px;">
@@ -2469,7 +2564,7 @@ __ASHLAR_META_CSP__
 
         <div class="card">
           <h2 class="step-kicker">Graph, Lifecycle &amp; Model Provenance</h2>
-          <p style="margin:6px 0 0;">Assessments link to shared assumptions (<span class="mono">ASM-ID#A#</span>) and other records. Open the <strong>Graph</strong> tab and click or press Enter on any node to trace downstream impact. Ashlar records optional <span class="mono">model</span>, <span class="mono">reasoning_effort</span>, <span class="mono">model_source</span>, and <span class="mono">execution_mode</span> only when known&mdash;never guessed&mdash;and hides all four during <strong>Strict Blind</strong> review.</p>
+          <p style="margin:6px 0 0;">Assessments link to shared assumptions (<span class="mono">ASM-ID#A#</span>) and other records. Open the <strong>Graph</strong> tab to view connected assessments and shared assumptions/sources arranged left &rarr; right in impact-flow order (if the left item changes, the right may need re-checking). Click or press Enter on any node to inspect both upstream dependencies and downstream impact. Ashlar records optional <span class="mono">model</span>, <span class="mono">reasoning_effort</span>, <span class="mono">model_source</span>, and <span class="mono">execution_mode</span> only when known&mdash;never guessed&mdash;and hides all four during <strong>Strict Blind</strong> review.</p>
         </div>
 
         <div class="row" style="justify-content:flex-end;">
@@ -2609,14 +2704,46 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   let activeKey = null;
   let activePayload = null;
   let activeBlast = null;
+  let activeGraphNodeId = null;
   let lastError = null;
   let currentTab = "workbench";
   const mobileMq = window.matchMedia ? window.matchMedia("(max-width: 960px)") : null;
   let queueOpen = mobileMq ? !mobileMq.matches : window.innerWidth > 960;
   let modelsActiveOnly = true;
+  let modelsFilter = "auto";
+  let modelsSelected = new Set();
+  let modelsBatch = { model: "", effort: "", source: "", execMode: "", feedback: null, busy: false };
+  const PLACEHOLDER_MODEL_RE = /^(?:subagent(?:[-_][a-z0-9]+)?|agent|llm|ai|model|unknown|default|auto|n\/a|none|tbd)$/i;
+  const BUILTIN_MODEL_SUGGESTIONS = [
+    "google/gemini-2.5-pro",
+    "google/gemini-2.5-flash",
+    "google/gemini-3-pro",
+    "google/gemini-3-flash",
+    "anthropic/claude-opus-4-6",
+    "anthropic/claude-sonnet-4-6",
+    "openai/gpt-5.2",
+    "openai/o3"
+  ];
+  function isPlaceholderModel(val) {
+    return typeof val === "string" && Boolean(val.trim()) && PLACEHOLDER_MODEL_RE.test(val.trim());
+  }
   let graphActiveOnly = false;
-  let graphShowSources = null; // null = auto (show if <= 8 hubs)
+  let graphShowSources = false;
+  let graphShowUnlinked = false;
+  let graphShowAllAssumptions = false;
+  let graphFocusSelected = false;
   let graphZoomMode = "fit";
+  const EDGE_IMPACT_LABEL = {
+    depends_on: "depended on by",
+    refines: "refined by",
+    supported_by: "supports",
+    challenges: "challenged by",
+    contradicts: "contradicted by",
+    supersedes: "superseded by",
+    cites_assessment: "cited by",
+    has_assumption: "assumption",
+    source_group: "cited by"
+  };
   let shellKind = (() => {
     try {
       const s = localStorage.getItem(SHELL_PREF_KEY);
@@ -3194,6 +3321,20 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (cur === "__unknown__" && hasUnknown) sel.value = cur;
     else if (models.includes(cur)) sel.value = cur;
   }
+  function populateModelSuggestions() {
+    const dl = document.getElementById("modelSuggestions");
+    if (!dl) return;
+    const seen = new Set();
+    const list = [];
+    const wsModels = Array.from(new Set(
+      (workspace.items || [])
+        .map(i => (typeof i.model === "string" ? i.model.trim() : ""))
+        .filter(m => m && !isPlaceholderModel(m))
+    )).sort();
+    wsModels.forEach(m => { if (!seen.has(m)) { seen.add(m); list.push(m); } });
+    BUILTIN_MODEL_SUGGESTIONS.forEach(m => { if (!seen.has(m)) { seen.add(m); list.push(m); } });
+    dl.innerHTML = list.map(m => `<option value="${esc(m)}"></option>`).join("");
+  }
 
   function switchTab(tab) {
     currentTab = tab;
@@ -3247,6 +3388,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       updateHeader();
       populateClaimTypeFilter();
       populateModelFilter();
+      populateModelSuggestions();
       renderArchive();
       if (activeKey) {
         const [aid, vStr] = activeKey.split("@v");
@@ -4255,7 +4397,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           <div class="field"><label for="lcRev">Reviewer *</label><input id="lcRev" type="text" class="mono" data-input-action="lc" data-lc-field="lcRev" value="${esc(st.lcRev)}" /></div>
         </div>
         <div class="grid2" style="margin-top:8px;">
-          <div class="field"><label for="lcModel">Model for v${meta.version + 1} (optional)</label><input id="lcModel" type="text" class="mono" data-input-action="lc" data-lc-field="lcModel" value="${esc(st.lcModel)}" placeholder="Leave blank to clear" /></div>
+          <div class="field"><label for="lcModel">Model for v${meta.version + 1} (optional)</label><input id="lcModel" type="text" class="mono" list="modelSuggestions" data-input-action="lc" data-lc-field="lcModel" value="${esc(st.lcModel)}" placeholder="Leave blank to clear" /></div>
           <div class="field"><label for="lcEffort">Reasoning effort (optional)</label><select id="lcEffort" data-change-action="lc" data-lc-field="lcEffort"><option value="">(clear / unset)</option>${effOpts.map(v => `<option value="${esc(v)}" ${st.lcEffort === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
           <div class="field"><label for="lcModelSrc">Model source (optional)</label><select id="lcModelSrc" data-change-action="lc" data-lc-field="lcModelSrc"><option value="">(auto)</option>${srcOpts.map(v => `<option value="${esc(v)}" ${st.lcModelSrc === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
           <div class="field"><label for="lcExecMode">Execution mode (optional)</label><select id="lcExecMode" data-change-action="lc" data-lc-field="lcExecMode"><option value="">(clear / unset)</option>${execOpts.map(v => `<option value="${esc(v)}" ${st.lcExecMode === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
@@ -5418,7 +5560,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       body += `<div class="subbox" style="margin-top:10px;">
         <div class="small" style="font-weight:600; margin-bottom:8px;">Stamp / Update Model Provenance</div>
         <div class="grid2">
-          <div class="field"><label for="provModelInput">Model identifier</label><input id="provModelInput" type="text" class="mono" ${disAttr} value="${esc(st.provModel)}" data-input-action="prov" data-prov-field="provModel" placeholder="e.g. anthropic/claude-opus-4-6" /></div>
+          <div class="field"><label for="provModelInput">Model identifier</label><input id="provModelInput" type="text" class="mono" list="modelSuggestions" ${disAttr} value="${esc(st.provModel)}" data-input-action="prov" data-prov-field="provModel" placeholder="e.g. google/gemini-2.5-pro, anthropic/claude-opus-4-6" /></div>
           <div class="field"><label for="provEffortSel">Reasoning effort</label><select id="provEffortSel" ${disAttr} data-change-action="prov" data-prov-field="provEffort">
             <option value="" ${st.provEffort === "" ? "selected" : ""}>(unchanged / unset)</option>
             ${effOpts.map(v => `<option value="${esc(v)}" ${st.provEffort === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
@@ -5582,15 +5724,151 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   }
 
   function filterByModelProfile(modelVal, effortVal) {
+    const fSearch = document.getElementById("fSearch");
+    const fStatus = document.getElementById("fStatus");
+    const fTier = document.getElementById("fTier");
+    const fType = document.getElementById("fType");
+    const fFragile = document.getElementById("fFragile");
+    const fOverdue = document.getElementById("fOverdue");
+    const fActive = document.getElementById("fActive");
     const fMod = document.getElementById("fModel");
     const fEff = document.getElementById("fEffort");
     const extra = document.getElementById("extraFilters");
+    if (fSearch) fSearch.value = "";
+    if (fStatus) fStatus.value = "all";
+    if (fTier) fTier.value = "all";
+    if (fType) fType.value = "all";
+    if (fFragile) fFragile.checked = false;
+    if (fOverdue) fOverdue.checked = false;
+    if (fActive) fActive.checked = Boolean(modelsActiveOnly);
     if (extra) { extra.classList.remove("hidden"); document.getElementById("btnFilters").setAttribute("aria-expanded", "true"); }
     if (fMod) fMod.value = modelVal || "__unknown__";
     if (fEff) fEff.value = effortVal || "__unset__";
     if (!queueOpen) { queueOpen = true; updateHeader(); }
     renderArchive();
     switchTab("workbench");
+  }
+
+  function buildBatchStampCliCommand(selectedItems, clearModel) {
+    const q = v => quoteArg(v, shellKind);
+    const paths = selectedItems.map(i => i.path).filter(Boolean);
+    if (!paths.length) return "";
+    const parts = ["python", "scripts/cti_assess.py", "stamp-provenance", ...paths.map(q)];
+    if (clearModel) {
+      parts.push("--clear-model", "--no-env");
+    } else {
+      parts.push("--no-env");
+      const m = (modelsBatch.model || "").trim();
+      const e = (modelsBatch.effort || "").trim();
+      const s = (modelsBatch.source || "").trim();
+      const x = (modelsBatch.execMode || "").trim();
+      if (m) parts.push("--model", q(m));
+      if (e) parts.push("--reasoning-effort", q(e));
+      if (s) parts.push("--model-source", q(s));
+      if (x) parts.push("--execution-mode", q(x));
+    }
+    return parts.join(" ");
+  }
+
+  function getModelsScopedItems() {
+    const allItems = workspace.items || [];
+    const nonSuperseded = allItems.filter(i => i.status !== "superseded");
+    return modelsActiveOnly ? allItems.filter(i => !INACTIVE_STATUSES.has(i.status)) : nonSuperseded;
+  }
+
+  function getModelsFilteredRows(items) {
+    const hasMissingOrPh = items.some(i => !i.model || !String(i.model).trim() || isPlaceholderModel(i.model));
+    const effectiveFilter = modelsFilter === "auto" ? (hasMissingOrPh ? "needs-model" : "all") : modelsFilter;
+    const rows = items.filter(i => {
+      const m = typeof i.model === "string" ? i.model.trim() : "";
+      const isPh = isPlaceholderModel(m);
+      if (effectiveFilter === "needs-model") return !m || isPh;
+      if (effectiveFilter === "placeholder") return isPh;
+      if (effectiveFilter === "recorded") return Boolean(m && !isPh);
+      return true;
+    });
+    return { effectiveFilter, rows };
+  }
+
+  function updateModelsBatchButtons() {
+    const selCount = modelsSelected.size;
+    const lbl = document.getElementById("modelsSelCount");
+    if (lbl) lbl.textContent = `${selCount} selected`;
+    const btnStamp = document.getElementById("btnModelsBatchStamp");
+    if (btnStamp) {
+      btnStamp.textContent = `Stamp selected (${selCount})`;
+      btnStamp.disabled = selCount === 0 || modelsBatch.busy || isReadOnlyLive();
+    }
+    const btnClear = document.getElementById("btnModelsBatchClear");
+    if (btnClear) btnClear.disabled = selCount === 0 || modelsBatch.busy || isReadOnlyLive();
+    const btnCli = document.getElementById("btnModelsBatchCli");
+    if (btnCli) btnCli.disabled = selCount === 0;
+  }
+
+  async function submitBatchProvenance(clearModel) {
+    if (BOOT.mode !== "live" || isReadOnlyLive() || modelsBatch.busy) return;
+    const allItems = workspace.items || [];
+    const byKey = new Map(allItems.map(i => [keyOf(i), i]));
+    const selectedItems = Array.from(modelsSelected)
+      .map(k => byKey.get(k))
+      .filter(i => i && !["superseded", "retracted"].includes(i.status));
+    if (!selectedItems.length) {
+      modelsBatch.feedback = { kind: "warn", text: "Select one or more non-terminal assessments first." };
+      renderModelsView();
+      return;
+    }
+    const payload = {
+      targets: selectedItems.map(i => ({ assessment_id: i.assessment_id, version: Number(i.version) })),
+      clear_model: Boolean(clearModel)
+    };
+    if (!clearModel) {
+      const m = (modelsBatch.model || "").trim();
+      const e = (modelsBatch.effort || "").trim();
+      const s = (modelsBatch.source || "").trim();
+      const x = (modelsBatch.execMode || "").trim();
+      if (!m && !e && !s && !x) {
+        modelsBatch.feedback = { kind: "warn", text: "Enter a model identifier or pick at least one provenance field to stamp." };
+        renderModelsView();
+        return;
+      }
+      if (m) payload.model = m;
+      if (e) payload.reasoning_effort = e;
+      if (s) payload.model_source = s;
+      if (x) payload.execution_mode = x;
+    }
+    modelsBatch.busy = true;
+    modelsBatch.feedback = null;
+    updateModelsBatchButtons();
+    try {
+      const res = await apiPost("/api/provenance/batch", payload);
+      modelsBatch.busy = false;
+      const d = res.data || {};
+      const updated = Array.isArray(d.updated) ? d.updated : [];
+      const skipped = Array.isArray(d.skipped) ? d.skipped : [];
+      const failed = Array.isArray(d.failed) ? d.failed : [];
+      const warnings = Array.isArray(d.warnings) ? d.warnings : [];
+      if (!res.ok && !updated.length) {
+        const msg = d.error || (failed.length ? failed.map(f => `${f.assessment_id}: ${(f.errors || []).join("; ")}`).join("\n") : "Batch update failed.");
+        modelsBatch.feedback = { kind: "err", text: msg };
+        renderModelsView();
+        return;
+      }
+      updated.forEach(u => modelsSelected.delete(`${u.assessment_id}@v${u.version}`));
+      const bits = [];
+      if (updated.length) bits.push(`${clearModel ? "Cleared" : "Stamped"} ${updated.length} assessment${updated.length === 1 ? "" : "s"}`);
+      if (skipped.length) bits.push(`${skipped.length} skipped`);
+      if (failed.length) bits.push(`${failed.length} failed`);
+      let text = bits.join(" \u00b7 ") + ".";
+      if (warnings.length) text += ` ${warnings.join(" ")}`;
+      if (failed.length) text += ` Errors: ${failed.map(f => `${f.assessment_id}: ${(f.errors || []).join("; ")}`).join(" | ")}`;
+      modelsBatch.feedback = { kind: failed.length ? "warn" : (warnings.length ? "warn" : "ok"), text };
+      toast(bits.join(", ") || "Provenance updated.");
+      await refreshWorkspace(true);
+    } catch (err) {
+      modelsBatch.busy = false;
+      modelsBatch.feedback = { kind: "err", text: err.message || "Batch update failed." };
+      renderModelsView();
+    }
   }
 
   function renderModelsView() {
@@ -5601,19 +5879,33 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       return;
     }
     const allItems = workspace.items || [];
-    const items = modelsActiveOnly ? allItems.filter(i => !INACTIVE_STATUSES.has(i.status)) : allItems;
+    const nonSuperseded = allItems.filter(i => i.status !== "superseded");
+    const items = modelsActiveOnly ? allItems.filter(i => !INACTIVE_STATUSES.has(i.status)) : nonSuperseded;
+    const supersededHiddenCount = allItems.length - nonSuperseded.length;
+    const validKeySet = new Set(items.filter(i => !["superseded", "retracted"].includes(i.status)).map(i => keyOf(i)));
+    Array.from(modelsSelected).forEach(k => { if (!validKeySet.has(k)) modelsSelected.delete(k); });
+
     const cal = (modelsActiveOnly && workspace.calibration_active && Object.keys(workspace.calibration_active).length)
       ? workspace.calibration_active
       : (workspace.calibration || {});
     const pa = cal.process_audit || {};
     const paByModel = pa.by_model || {};
     const brierByModel = cal.by_model || {};
-    const recordedCount = items.filter(i => typeof i.model === "string" && i.model.trim()).length;
-    const unrecordedCount = items.length - recordedCount;
+
+    const validRecordedCount = items.filter(i => typeof i.model === "string" && i.model.trim() && !isPlaceholderModel(i.model)).length;
+    const placeholderCount = items.filter(i => isPlaceholderModel(i.model)).length;
+    const unrecordedCount = items.filter(i => !i.model || !String(i.model).trim()).length;
+    const needsModelCount = unrecordedCount + placeholderCount;
 
     const groups = {};
     const ensureGroup = (key, mVal, eVal) => {
-      if (!groups[key]) groups[key] = { key, model: mVal || null, effort: eVal || null, count: 0, waiting: 0, approved: 0, gap: 0, execModes: new Set() };
+      if (!groups[key]) {
+        groups[key] = {
+          key, model: mVal || null, effort: eVal || null, count: 0,
+          waiting: 0, approved: 0, gap: 0, deferred: 0, inactive: 0,
+          execModes: new Set(), modelSources: new Set()
+        };
+      }
       return groups[key];
     };
     items.forEach(i => {
@@ -5622,7 +5914,10 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       if (["ai-candidate", "in-review", "needs-review"].includes(i.status)) g.waiting += 1;
       else if (["endorsed", "amended", "human-authored"].includes(i.status)) g.approved += 1;
       else if (i.status === "collection-gap") g.gap += 1;
+      else if (i.status === "deferred") g.deferred += 1;
+      else if (["rejected", "retracted"].includes(i.status)) g.inactive += 1;
       if (i.execution_mode) g.execModes.add(i.execution_mode);
+      if (i.model_source) g.modelSources.add(i.model_source);
     });
     Object.keys(paByModel).forEach(k => {
       if (!groups[k]) { const parts = k.split("@"); ensureGroup(k, parts[0] === "unknown" ? null : parts[0], parts[1] || null); }
@@ -5633,6 +5928,9 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const sortedKeys = Object.keys(groups).sort((a, b) => {
       if (a === "unknown" && b !== "unknown") return 1;
       if (b === "unknown" && a !== "unknown") return -1;
+      const aPh = isPlaceholderModel(groups[a].model);
+      const bPh = isPlaceholderModel(groups[b].model);
+      if (aPh !== bPh) return aPh ? 1 : -1;
       return groups[b].count - groups[a].count || a.localeCompare(b);
     });
 
@@ -5640,6 +5938,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const effBrierTxt = (cal.effective_mean_brier !== null && cal.effective_mean_brier !== undefined) ? Number(cal.effective_mean_brier).toFixed(4) : "\u2014";
     const paired = cal.paired_ai_vs_human || {};
     const resCount = Number(cal.resolved_count || 0);
+    const showBrierCol = resCount > 0 || Object.keys(brierByModel).length > 0;
     const revCount = Number(pa.reviewed_count || 0);
     const revPct = items.length ? Math.round((revCount / items.length) * 100) : 0;
     const amendCount = Number((pa.decisions || {}).amended || 0);
@@ -5648,21 +5947,23 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     let html = `<div class="between" style="margin-bottom:14px;">
       <div>
         <h1 class="page-title">Model Usage &amp; Calibration</h1>
-        <div class="muted small">Empirically track which models drafted assessments, how often humans amended them, and binary outcome Brier scores (lower is better; 0.0 is perfect).</div>
+        <div class="muted small">Track and stamp which models drafted each assessment, spot unrecorded or placeholder entries, and measure human amendment rates${resCount ? " and binary outcome Brier scores" : ""}.</div>
       </div>
       <label class="row small muted" style="gap:6px; cursor:pointer;"><input type="checkbox" id="modelsActiveChk" ${modelsActiveOnly ? "checked" : ""} data-change-action="models-active" /> Active assessments only</label>
     </div>`;
 
+    const kpi1Sub = `${allItems.length} total indexed${!modelsActiveOnly && supersededHiddenCount > 0 ? ` &middot; ${supersededHiddenCount} superseded excluded` : ""}`;
+    const kpi2Sub = `${unrecordedCount} unrecorded` + (placeholderCount > 0 ? ` &middot; <span style="color:var(--warning); font-weight:600;">${placeholderCount} placeholder</span>` : "");
     html += `<div class="grid-kpi">
       <div class="card" style="margin-bottom:0; padding:14px 16px;">
         <div class="muted small">Assessments</div>
         <div class="tabular" style="font-size:22px; font-weight:700; margin-top:2px;">${items.length}</div>
-        <div class="muted small">${allItems.length} total indexed</div>
+        <div class="muted small">${kpi1Sub}</div>
       </div>
       <div class="card" style="margin-bottom:0; padding:14px 16px;">
         <div class="muted small">Recorded Model</div>
-        <div class="tabular" style="font-size:22px; font-weight:700; margin-top:2px;">${recordedCount} / ${items.length}</div>
-        <div class="muted small">${unrecordedCount} unrecorded (unknown)</div>
+        <div class="tabular" style="font-size:22px; font-weight:700; margin-top:2px;">${validRecordedCount} / ${items.length}</div>
+        <div class="muted small">${kpi2Sub}</div>
       </div>
       <div class="card" style="margin-bottom:0; padding:14px 16px;">
         <div class="muted small">Human Review Rate</div>
@@ -5679,19 +5980,26 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     html += `<div class="card">
       <h2 class="step-kicker" style="margin-bottom:8px;">By Model Profile</h2>
       <div class="tbl-wrap" tabindex="0" role="region" aria-label="Model profile summary table"><table aria-label="Model profiles">
-        <thead><tr><th scope="col">Model Profile</th><th scope="col">Assessments</th><th scope="col">Execution Modes</th><th scope="col" title="Reviewed count / amended count (probability downgraded)">Reviewed / Amended</th><th scope="col" title="Mean squared probability error for AI drafts (0.0 = perfect, lower is better)">Mean AI Brier</th></tr></thead>
+        <thead><tr><th scope="col">Model Profile</th><th scope="col">Assessments</th><th scope="col">Capture Sources</th><th scope="col">Execution Modes</th><th scope="col" title="Reviewed count / amended count (probability downgraded)">Reviewed / Amended</th>${showBrierCol ? `<th scope="col" title="Mean squared probability error for AI drafts (0.0 = perfect, lower is better)">Mean AI Brier</th>` : ""}</tr></thead>
         <tbody>`;
+    const profColSpan = showBrierCol ? 6 : 5;
     if (!sortedKeys.length) {
-      html += `<tr><td colspan="5" class="muted">No assessments found in this workspace.</td></tr>`;
+      html += `<tr><td colspan="${profColSpan}" class="muted">No assessments found in this workspace.</td></tr>`;
     } else {
       sortedKeys.forEach(k => {
         const g = groups[k];
         const pm = paByModel[k] || {};
         const mb = brierByModel[k];
+        const isPh = isPlaceholderModel(g.model);
         const statusBits = [];
         if (g.waiting) statusBits.push(`${g.waiting} waiting`);
         if (g.approved) statusBits.push(`${g.approved} approved`);
         if (g.gap) statusBits.push(`${g.gap} gap`);
+        if (g.deferred) statusBits.push(`${g.deferred} deferred`);
+        if (g.inactive) statusBits.push(`${g.inactive} closed`);
+        const srcHtml = g.modelSources.size
+          ? `<span class="mono small muted">${esc(Array.from(g.modelSources).sort().join(", "))}</span>`
+          : `<span class="muted">\u2014</span>`;
         const emHtml = g.execModes.size
           ? `<span class="mono small muted">${esc(Array.from(g.execModes).sort().join(", "))}</span>`
           : `<span class="muted">\u2014</span>`;
@@ -5701,12 +6009,116 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         const brierVal = (mb !== undefined && mb !== null) ? Number(mb).toFixed(4) : "\u2014";
         const filterMod = g.model ? g.model : "__unknown__";
         const filterEff = g.effort ? g.effort : "__unset__";
+        const phBadge = isPh ? `<span class="pill warn" style="margin-left:6px; font-size:11px;" title="Generic placeholder model name — replace with a concrete model ID or clear to null">placeholder</span>` : "";
         html += `<tr>
-          <td><button type="button" class="ghost mono small" style="padding:2px 6px; color:var(--primary-text); font-weight:600; text-align:left;" data-action="filter-model" data-model="${esc(filterMod)}" data-effort="${esc(filterEff)}" title="Filter queue to this model profile">${esc(k)}</button></td>
+          <td><button type="button" class="ghost mono small" style="padding:2px 6px; color:var(--primary-text); font-weight:600; text-align:left;" data-action="filter-model" data-model="${esc(filterMod)}" data-effort="${esc(filterEff)}" title="Filter queue to this model profile">${esc(k)}</button>${phBadge}</td>
           <td class="tabular"><strong>${g.count}</strong>${statusBits.length ? ` <span class="muted small">(${esc(statusBits.join(", "))})</span>` : ""}</td>
+          <td>${srcHtml}</td>
           <td>${emHtml}</td>
           <td class="mono tabular">${revTxt}</td>
-          <td class="mono tabular">${brierVal}</td>
+          ${showBrierCol ? `<td class="mono tabular">${brierVal}</td>` : ""}
+        </tr>`;
+      });
+    }
+    html += `</tbody></table></div></div>`;
+
+    // Record & Audit Model Provenance (inline & batch stamping)
+    const { effectiveFilter, rows: tableRows } = getModelsFilteredRows(items);
+    const selectableVisible = tableRows.filter(i => !["superseded", "retracted"].includes(i.status));
+    const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every(i => modelsSelected.has(keyOf(i)));
+    const selCount = modelsSelected.size;
+    const roLive = BOOT.mode !== "live" || isReadOnlyLive();
+    const effOpts = ["none", "low", "medium", "high", "max"];
+    const srcOpts = ["user-declared", "runtime", "self-reported"];
+    const execOpts = ["isolated-subagents", "single-context", "api-pipeline", "human-only"];
+
+    const filterButtons = [
+      ["all", `All (${items.length})`],
+      ["needs-model", `Needs model (${needsModelCount})`],
+      ...(placeholderCount > 0 ? [["placeholder", `Placeholders (${placeholderCount})`]] : []),
+      ["recorded", `Recorded (${validRecordedCount})`]
+    ].map(([id, label]) =>
+      `<button type="button" class="${effectiveFilter === id ? "primary" : "secondary"} small" aria-pressed="${effectiveFilter === id ? "true" : "false"}" data-action="models-filter" data-filter="${esc(id)}">${esc(label)}</button>`
+    ).join("");
+
+    html += `<div class="card">
+      <div class="between" style="margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+        <div>
+          <h2 class="step-kicker" style="margin:0;">Record &amp; Audit Model Provenance</h2>
+          <div class="muted small">Select one or more assessments below to stamp model metadata in bulk. Unknown models stay <span class="mono">null</span> rather than guessing.</div>
+        </div>
+        <div class="row" style="gap:6px; flex-wrap:wrap;" role="group" aria-label="Filter assessments by model status">${filterButtons}</div>
+      </div>
+
+      <div class="subbox" style="margin-bottom:10px;">
+        <div class="between" style="margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+          <span class="small" style="font-weight:600;">Batch Stamp Toolbar &middot; <span id="modelsSelCount" class="muted">${selCount} selected</span></span>
+          <div class="row" style="gap:4px; flex-wrap:wrap;">
+            <button type="button" class="ghost small" data-action="models-sel-visible" ${selectableVisible.length ? "" : "disabled"}>Select visible</button>
+            <button type="button" class="ghost small" data-action="models-sel-unrecorded" ${unrecordedCount ? "" : "disabled"}>Select unrecorded</button>
+            ${placeholderCount > 0 ? `<button type="button" class="ghost small" data-action="models-sel-placeholders">Select placeholders</button>` : ""}
+            <button type="button" class="ghost small" data-action="models-sel-clear" ${selCount ? "" : "disabled"}>Clear</button>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label for="modelsBatchModel">Model identifier</label><input id="modelsBatchModel" type="text" class="mono" list="modelSuggestions" value="${esc(modelsBatch.model)}" data-input-action="models-batch" data-batch-field="model" placeholder="e.g. google/gemini-2.5-pro" /></div>
+          <div class="field"><label for="modelsBatchEffort">Reasoning effort</label><select id="modelsBatchEffort" data-change-action="models-batch" data-batch-field="effort">
+            <option value="" ${modelsBatch.effort === "" ? "selected" : ""}>(unchanged)</option>
+            ${effOpts.map(v => `<option value="${esc(v)}" ${modelsBatch.effort === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
+          </select></div>
+          <div class="field"><label for="modelsBatchSource">Capture source</label><select id="modelsBatchSource" data-change-action="models-batch" data-batch-field="source">
+            <option value="" ${modelsBatch.source === "" ? "selected" : ""}>(auto: user-declared)</option>
+            ${srcOpts.map(v => `<option value="${esc(v)}" ${modelsBatch.source === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
+          </select></div>
+          <div class="field"><label for="modelsBatchExec">Execution mode</label><select id="modelsBatchExec" data-change-action="models-batch" data-batch-field="execMode">
+            <option value="" ${modelsBatch.execMode === "" ? "selected" : ""}>(unchanged)</option>
+            ${execOpts.map(v => `<option value="${esc(v)}" ${modelsBatch.execMode === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
+          </select></div>
+        </div>
+        <div class="between" style="margin-top:10px; gap:8px; flex-wrap:wrap;">
+          <span class="muted small">${roLive ? (BOOT.mode === "static" ? "Static export: use Copy CLI to stamp locally." : "Read-only mode: use Copy CLI to stamp locally.") : "Leave fields unchanged if you only want to update specific properties."}</span>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <button type="button" id="btnModelsBatchCli" class="secondary small" ${selCount === 0 ? "disabled" : ""} data-action="models-batch-cli">Copy CLI</button>
+            ${!roLive ? `<button type="button" id="btnModelsBatchClear" class="warn small" ${selCount === 0 || modelsBatch.busy ? "disabled" : ""} data-action="models-batch-clear">Clear model</button>` : ""}
+            ${!roLive ? `<button type="button" id="btnModelsBatchStamp" class="primary small" ${selCount === 0 || modelsBatch.busy ? "disabled" : ""} data-action="models-batch-stamp">Stamp selected (${selCount})</button>` : ""}
+          </div>
+        </div>
+        ${modelsBatch.feedback ? `<div class="${modelsBatch.feedback.kind === "err" ? "errbox" : (modelsBatch.feedback.kind === "ok" ? "okbox" : "warnbox")}" role="${modelsBatch.feedback.kind === "err" ? "alert" : "status"}">${esc(modelsBatch.feedback.text)}</div>` : ""}
+      </div>
+
+      <div class="tbl-wrap" tabindex="0" role="region" aria-label="Per-assessment model provenance table"><table aria-label="Assessment model provenance">
+        <thead><tr>
+          <th scope="col" style="width:32px;"><input type="checkbox" aria-label="Select all visible assessments" ${allVisibleSelected ? "checked" : ""} ${selectableVisible.length ? "" : "disabled"} data-change-action="models-all-chk" /></th>
+          <th scope="col">Assessment</th>
+          <th scope="col">Status</th>
+          <th scope="col">Model &amp; Effort</th>
+          <th scope="col">Source</th>
+          <th scope="col">Execution Mode</th>
+        </tr></thead>
+        <tbody>`;
+    if (!tableRows.length) {
+      html += `<tr><td colspan="6" class="muted">No assessments match this filter.</td></tr>`;
+    } else {
+      tableRows.forEach(i => {
+        const k = keyOf(i);
+        const isTerm = ["superseded", "retracted"].includes(i.status);
+        const checked = modelsSelected.has(k);
+        const prof = formatModelProfile(i);
+        const isPh = isPlaceholderModel(i.model);
+        const label = i.title || i.question || "";
+        const modelHtml = prof
+          ? `<span class="mono small">${esc(prof)}</span>${isPh ? `<span class="pill warn" style="margin-left:6px; font-size:11px;">placeholder</span>` : ""}`
+          : `<span class="muted small">Unrecorded</span>`;
+        html += `<tr>
+          <td><input type="checkbox" aria-label="Select ${esc(i.assessment_id)}" ${checked ? "checked" : ""} ${isTerm ? 'disabled title="Terminal records require CLI --force"' : ""} data-change-action="models-row-chk" data-key="${esc(k)}" /></td>
+          <td>
+            <button type="button" class="ghost mono small" style="padding:1px 4px; color:var(--primary-text); font-weight:600;" data-action="select-asm" data-aid="${esc(i.assessment_id)}" data-ver="${Number(i.version)}">${esc(i.assessment_id)}${Number(i.version) > 1 ? ` v${Number(i.version)}` : ""}</button>
+            ${label ? `<div class="muted small" style="max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(label)}</div>` : ""}
+          </td>
+          <td><span class="pill ${statusTone(i.status)}" style="font-size:11px;">${esc(plainStatus(i.status))}</span></td>
+          <td>${modelHtml}</td>
+          <td class="mono small muted">${i.model_source ? esc(i.model_source) : "\u2014"}</td>
+          <td class="mono small muted">${i.execution_mode ? esc(i.execution_mode) : "\u2014"}</td>
         </tr>`;
       });
     }
@@ -5765,7 +6177,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           <td class="mono tabular">${it.effective_brier !== undefined ? Number(it.effective_brier).toFixed(4) : "\u2014"}</td>
         </tr>`).join("") + `</tbody></table></div></div>`;
     }
-    html += `<div class="small muted">Unknown models stay <span class="mono">null</span> rather than guessing; edit in any assessment's <em>Audit, provenance &amp; lifecycle</em> drawer or via <span class="mono">stamp-provenance</span>.</div>`;
+    html += `<div class="small muted">Tip: Set <span class="mono">ASHLAR_MODEL</span> / <span class="mono">ASHLAR_REASONING_EFFORT</span> in your environment, or run <span class="mono">python scripts/cti_assess.py stamp-provenance --dir assessments --only-missing --include-placeholders --model ...</span>.</div>`;
     root.innerHTML = html;
   }
 
@@ -5784,59 +6196,226 @@ __ASHLAR_STATIC_BUNDLE_TAG__
 
   function localBlast(target) {
     const g = workspace.graph || { nodes: [], edges: [] };
-    const nodeById = new Map(g.nodes.map(n => [n.id, n]));
-    const tok = parseTargetToken(target);
+    const nodes = g.nodes || [];
+    const edges = g.edges || [];
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+    const rawTarget = String(target || "").trim();
+    const tok = parseTargetToken(rawTarget);
+    const isSourceGroup = rawTarget.startsWith("grp:");
+    const isBaseUrl = !isSourceGroup && tok.raw.includes("://") && !tok.anchor && !tok.raw.startsWith("internal://assessments/");
+    const TRANSITIVE_RELS = new Set(["supported_by", "refines", "depends_on", "cites_assessment"]);
+
     const seedIds = new Set();
-    g.nodes.forEach(n => {
-      if (n.id === target || n.id === tok.raw || n.id === `ext:${tok.raw}`) seedIds.add(n.id);
+    const seedAsmBases = new Set();
+    nodes.forEach(n => {
+      if (n.id === rawTarget || n.id === tok.raw || n.id === `ext:${tok.raw}`) seedIds.add(n.id);
       if (n.kind === "assessment" && n.assessment_id === tok.base && (tok.ver === null || n.version === tok.ver)) {
-        if (!tok.anchor) seedIds.add(n.id);
+        if (!tok.anchor) {
+          seedIds.add(n.id);
+          if (n.is_active || tok.ver === null) seedAsmBases.add(n.assessment_id);
+        }
       }
       if (n.kind === "assumption" && tok.anchor && n.id === `${tok.base}#${tok.anchor}`) seedIds.add(n.id);
     });
-    const outAdj = new Map();
+    if (!isSourceGroup && !tok.anchor && seedAsmBases.size) {
+      nodes.forEach(n => {
+        if (n.kind === "assumption" && seedAsmBases.has(n.assessment_id)) seedIds.add(n.id);
+      });
+    }
+
     const srcAdj = new Map();
-    g.edges.forEach(e => {
+    const directAdj = new Map();
+    const transAdj = new Map();
+    const pushMap = (m, k, v) => {
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(v);
+    };
+    edges.forEach(e => {
       if (e.rel === "supersedes" || e.rel === "has_assumption") return;
       if (e.rel === "source_group") {
-        if (!srcAdj.has(e.source)) srcAdj.set(e.source, []);
-        srcAdj.get(e.source).push(e);
+        pushMap(srcAdj, e.source, e);
         return;
       }
-      if (!outAdj.has(e.source)) outAdj.set(e.source, []);
-      outAdj.get(e.source).push(e);
+      pushMap(directAdj, e.source, e);
+      if (TRANSITIVE_RELS.has(e.rel)) {
+        pushMap(transAdj, e.source, e);
+        const srcNode = nodeById.get(e.source);
+        if (srcNode && srcNode.kind === "assumption" && srcNode.parent_id) {
+          pushMap(transAdj, srcNode.parent_id, e);
+        }
+      }
     });
+
     const direct = {};
     const transitive = {};
     const queue = [];
     const seen = new Set();
+    const addReason = (bucket, aid, msg) => {
+      if (!bucket[aid]) bucket[aid] = [];
+      if (!bucket[aid].includes(msg)) bucket[aid].push(msg);
+    };
+
+    // Match evidence source_ref / base URL / snapshot_ref / interop.stix_refs
+    if (!isSourceGroup && rawTarget) {
+      nodes.forEach(n => {
+        if (n.kind !== "assessment" || !n.is_active) return;
+        const aid = n.assessment_id;
+        let hit = false;
+        (n.evidence_refs || []).forEach(ev => {
+          const sref = String(ev.source_ref || "");
+          const snapRef = String(ev.snapshot_ref || "");
+          if (sref && (sref === rawTarget || sref === tok.raw || (isBaseUrl && sref.split("#", 1)[0] === tok.raw))) {
+            addReason(direct, aid, `evidence:${ev.id || "?"} -> ${sref}`);
+            hit = true;
+          }
+          if (snapRef && (snapRef === rawTarget || snapRef === tok.raw)) {
+            addReason(direct, aid, `evidence:${ev.id || "?"} -> ${snapRef}`);
+            hit = true;
+          }
+        });
+        (n.stix_refs || []).forEach(sr => {
+          const s = String(sr || "");
+          if (s && (s === rawTarget || s === tok.raw)) {
+            addReason(direct, aid, `interop:stix_ref -> ${s}`);
+            hit = true;
+          }
+        });
+        if (hit && !seen.has(n.id)) {
+          seen.add(n.id);
+          queue.push([n.id, aid]);
+        }
+      });
+    }
+
     seedIds.forEach(sid => {
-      const seedEdges = sid.startsWith("grp:") ? (srcAdj.get(sid) || []) : (outAdj.get(sid) || []);
+      const seedEdges = sid.startsWith("grp:") ? (srcAdj.get(sid) || []) : (directAdj.get(sid) || []);
       seedEdges.forEach(e => {
         const tgt = nodeById.get(e.target);
         if (!tgt || tgt.kind !== "assessment" || !tgt.is_active) return;
         const aid = tgt.assessment_id;
-        (direct[aid] = direct[aid] || []).push(`${e.rel} -> ${sid}`);
-        if (!seen.has(e.target)) { seen.add(e.target); queue.push([e.target, aid]); }
+        if (!isSourceGroup && !tok.anchor && aid === tok.base) return;
+        addReason(direct, aid, `${e.rel} -> ${sid}`);
+        if (!seen.has(e.target)) {
+          seen.add(e.target);
+          queue.push([e.target, aid]);
+        }
       });
     });
+
     while (queue.length) {
       const [curId, curAid] = queue.shift();
-      (outAdj.get(curId) || []).forEach(e => {
+      (transAdj.get(curId) || []).forEach(e => {
         const tgt = nodeById.get(e.target);
         if (!tgt || tgt.kind !== "assessment" || !tgt.is_active) return;
         const aid = tgt.assessment_id;
+        if (!isSourceGroup && !tok.anchor && aid === tok.base) return;
         if (!direct[aid]) {
-          (transitive[aid] = transitive[aid] || []).push(`${e.rel} via ${curAid}`);
+          addReason(transitive, aid, `${e.rel} via ${curAid}`);
         }
-        if (!seen.has(e.target)) { seen.add(e.target); queue.push([e.target, aid]); }
+        if (!seen.has(e.target)) {
+          seen.add(e.target);
+          queue.push([e.target, aid]);
+        }
       });
     }
     const ids = Array.from(new Set([...Object.keys(direct), ...Object.keys(transitive)])).sort();
-    return { target, direct, transitive, impacted_ids: ids, impacted_count: ids.length };
+    return { target: rawTarget, direct, transitive, impacted_ids: ids, impacted_count: ids.length };
+  }
+
+  function computeNeighborhood(rawGraph, target, selectedNodeId) {
+    const nodes = rawGraph.nodes || [];
+    const edges = rawGraph.edges || [];
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+    const seedIds = new Set();
+    const downstreamIds = new Set();
+    const upstreamIds = new Set();
+    const upstreamDirect = [];
+
+    if (!target && !selectedNodeId) {
+      return { seedIds, downstreamIds, upstreamIds, upstreamDirect };
+    }
+    if (selectedNodeId && nodeById.has(selectedNodeId)) {
+      seedIds.add(selectedNodeId);
+    }
+    if (target) {
+      const tok = parseTargetToken(target);
+      nodes.forEach(n => {
+        if (n.id === target || n.id === tok.raw || n.id === `ext:${tok.raw}`) seedIds.add(n.id);
+        if (n.kind === "assessment" && n.assessment_id === tok.base && (tok.ver === null || n.version === tok.ver) && !tok.anchor) {
+          seedIds.add(n.id);
+        }
+        if (n.kind === "assumption" && tok.anchor && n.id === `${tok.base}#${tok.anchor}`) seedIds.add(n.id);
+      });
+    }
+
+    seedIds.forEach(sid => downstreamIds.add(sid));
+    if (activeBlast) {
+      (activeBlast.impacted_ids || []).forEach(aid => {
+        nodes.forEach(n => {
+          if (n.kind === "assessment" && n.assessment_id === aid && n.is_active) downstreamIds.add(n.id);
+        });
+      });
+    }
+
+    // Light up intermediate #A# assumption nodes whose parent and target are both in downstreamIds
+    for (let pass = 0; pass < 4; pass++) {
+      let added = false;
+      nodes.forEach(n => {
+        if (n.kind !== "assumption" || downstreamIds.has(n.id)) return;
+        if (n.parent_id && downstreamIds.has(n.parent_id)) {
+          const hitsDown = edges.some(e => e.source === n.id && downstreamIds.has(e.target) && e.target !== n.parent_id);
+          if (hitsDown) {
+            downstreamIds.add(n.id);
+            added = true;
+          }
+        }
+      });
+      if (!added) break;
+    }
+
+    // Reverse lookup for upstream dependencies of seedIds
+    const inAdj = new Map();
+    edges.forEach(e => {
+      if (!inAdj.has(e.target)) inAdj.set(e.target, []);
+      inAdj.get(e.target).push(e);
+    });
+    const upSeen = new Set();
+    const seenDirectKey = new Set();
+    const q = [];
+    seedIds.forEach(sid => {
+      (inAdj.get(sid) || []).forEach(e => {
+        const src = nodeById.get(e.source);
+        if (!src || e.source === sid) return;
+        const dKey = `${e.source}|${e.rel}`;
+        if (!seenDirectKey.has(dKey)) {
+          seenDirectKey.add(dKey);
+          upstreamDirect.push({ nodeId: e.source, node: src, rel: e.rel, label: e.label, note: e.note });
+        }
+        if (!seedIds.has(e.source)) upstreamIds.add(e.source);
+        if (src.kind !== "source_group" && !upSeen.has(e.source)) {
+          upSeen.add(e.source);
+          q.push(e.source);
+        }
+      });
+    });
+    while (q.length) {
+      const cur = q.shift();
+      (inAdj.get(cur) || []).forEach(e => {
+        const src = nodeById.get(e.source);
+        if (!src || e.source === cur || src.kind === "source_group") return;
+        if (!seedIds.has(e.source)) upstreamIds.add(e.source);
+        if (!upSeen.has(e.source)) {
+          upSeen.add(e.source);
+          q.push(e.source);
+        }
+      });
+    }
+
+    return { seedIds, downstreamIds, upstreamIds, upstreamDirect };
   }
 
   async function jumpBlast(target) {
+    activeGraphNodeId = null;
     document.getElementById("blastInput").value = target;
     switchTab("graph");
     await runBlast(target);
@@ -5850,6 +6429,15 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         : await apiGet(`/api/blast-radius?target=${encodeURIComponent(target)}`);
       if (mySeq !== blastReqSeq) return;
       activeBlast = res;
+      if (!activeGraphNodeId) {
+        const rawNodes = (workspace.graph && workspace.graph.nodes) || [];
+        const tok = parseTargetToken(target);
+        const exact = rawNodes.find(n => n.id === target || n.id === tok.raw)
+          || rawNodes.find(n => n.kind === "assessment" && n.assessment_id === tok.base && !tok.anchor && (tok.ver === null ? n.is_active : n.version === tok.ver))
+          || rawNodes.find(n => n.kind === "assessment" && n.assessment_id === tok.base && !tok.anchor)
+          || rawNodes.find(n => n.kind === "assumption" && tok.anchor && n.id === `${tok.base}#${tok.anchor}`);
+        if (exact) activeGraphNodeId = exact.id;
+      }
       renderGraph(); renderBlastPanel();
     } catch (err) {
       if (mySeq !== blastReqSeq) return;
@@ -5857,76 +6445,251 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     }
   }
 
-  function layoutGraphClient(rawGraph) {
-    const sourceNodes = (rawGraph.nodes || []).filter(n => {
-      if (graphActiveOnly && n.kind === "assessment" && !n.is_active) return false;
-      return true;
-    });
-    const srcHubs = sourceNodes.filter(n => n.kind === "source_group");
-    const showSrc = graphShowSources === null ? srcHubs.length <= 8 : Boolean(graphShowSources);
-    const nodes = sourceNodes
-      .filter(n => showSrc || n.kind !== "source_group")
-      .map(n => Object.assign({}, n));
-    const nodeIds = new Set(nodes.map(n => n.id));
-    const edges = (rawGraph.edges || []).filter(e => nodeIds.has(e.source) && nodeIds.has(e.target));
+  function layoutGraphClient(rawGraph, neighborhood) {
+    const rawNodes = rawGraph.nodes || [];
+    const rawEdges = rawGraph.edges || [];
+    const seedIds = (neighborhood && neighborhood.seedIds) || new Set();
+    const downstreamIds = (neighborhood && neighborhood.downstreamIds) || new Set();
+    const upstreamIds = (neighborhood && neighborhood.upstreamIds) || new Set();
+    const hasFocus = Boolean(graphFocusSelected && seedIds.size > 0);
+    const focusSet = hasFocus ? new Set([...seedIds, ...downstreamIds, ...upstreamIds]) : null;
 
-    const nodeById = new Map(nodes.map(n => [n.id, n]));
-    const incomingAsm = new Set();
-    const outgoingAsm = new Set();
-    edges.forEach(e => {
-      if (["depends_on", "cites_assessment", "supported_by", "contradicts", "challenges", "refines", "supersedes"].includes(e.rel)) {
-        const s = nodeById.get(e.source), t = nodeById.get(e.target);
-        if (t && t.kind === "assessment" && s && (s.kind === "assessment" || s.kind === "assumption")) {
-          incomingAsm.add(t.id);
-          if (s.kind === "assessment") outgoingAsm.add(s.id);
-        }
+    const pool = rawNodes.filter(n => !(graphActiveOnly && n.kind === "assessment" && !n.is_active));
+    const poolIds = new Set(pool.map(n => n.id));
+    const poolById = new Map(pool.map(n => [n.id, n]));
+
+    // Count shared source hubs & cross-assessment assumption references inside pool
+    const sgAsmCount = new Map();
+    const assumpRefCount = new Map();
+    rawEdges.forEach(e => {
+      if (!poolIds.has(e.source) || !poolIds.has(e.target)) return;
+      const s = poolById.get(e.source), t = poolById.get(e.target);
+      if (e.rel === "source_group" && s && s.kind === "source_group" && t && t.kind === "assessment") {
+        if (!sgAsmCount.has(s.id)) sgAsmCount.set(s.id, new Set());
+        sgAsmCount.get(s.id).add(t.id);
+      }
+      if (s && s.kind === "assumption" && t && t.kind === "assessment" && t.id !== s.parent_id) {
+        if (!assumpRefCount.has(s.id)) assumpRefCount.set(s.id, new Set());
+        assumpRefCount.get(s.id).add(t.id);
       }
     });
+
+    const allSrcHubs = pool.filter(n => n.kind === "source_group");
+    const sharedSourceCount = allSrcHubs.filter(n => (sgAsmCount.get(n.id) ? sgAsmCount.get(n.id).size : 0) >= 2).length;
+    let hiddenLocalAssumptionCount = 0;
+
+    let candidates = pool.filter(n => {
+      if (n.kind === "source_group") {
+        const cnt = sgAsmCount.get(n.id) ? sgAsmCount.get(n.id).size : 0;
+        const keep = (graphShowSources && cnt >= 2) || seedIds.has(n.id);
+        return keep && (!focusSet || focusSet.has(n.id));
+      }
+      if (n.kind === "assumption") {
+        const refCnt = assumpRefCount.get(n.id) ? assumpRefCount.get(n.id).size : 0;
+        const isShared = refCnt > 0;
+        const keep = graphShowAllAssumptions || isShared || seedIds.has(n.id) || downstreamIds.has(n.id);
+        if (!keep) hiddenLocalAssumptionCount++;
+        return keep && (!focusSet || focusSet.has(n.id));
+      }
+      if (focusSet && !focusSet.has(n.id)) return false;
+      return true;
+    }).map(n => Object.assign({}, n));
+
+    let candIds = new Set(candidates.map(n => n.id));
+    let candEdges = rawEdges.filter(e => candIds.has(e.source) && candIds.has(e.target));
+
+    const deg = new Map();
+    candEdges.forEach(e => {
+      if (e.source === e.target) return;
+      deg.set(e.source, (deg.get(e.source) || 0) + 1);
+      deg.set(e.target, (deg.get(e.target) || 0) + 1);
+    });
+
+    const hiddenUnlinked = [];
+    if (!graphShowUnlinked && !hasFocus) {
+      candidates = candidates.filter(n => {
+        if (n.kind === "assessment" && (deg.get(n.id) || 0) === 0 && !seedIds.has(n.id)) {
+          hiddenUnlinked.push(n);
+          return false;
+        }
+        return true;
+      });
+    }
+    hiddenUnlinked.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+    const nodes = candidates;
+    const nodeIds = new Set(nodes.map(n => n.id));
+    const edges = rawEdges.filter(e => nodeIds.has(e.source) && nodeIds.has(e.target));
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
+
+    // Topological longest-path layer assignment (left -> right impact flow)
+    const layer = new Map();
+    const hasSources = nodes.some(n => n.kind === "source_group");
+    const baseLayer = hasSources ? 1 : 0;
+    nodes.forEach(n => {
+      layer.set(n.id, n.kind === "source_group" ? 0 : baseLayer);
+    });
+    const maxIters = Math.max(1, nodes.length);
+    for (let iter = 0; iter < maxIters; iter++) {
+      let changed = false;
+      for (const e of edges) {
+        const u = nodeById.get(e.source), v = nodeById.get(e.target);
+        if (!u || !v || u.kind === "source_group" || v.kind === "source_group") continue;
+        if (u.id === v.id) continue;
+        const lu = layer.get(u.id), lv = layer.get(v.id);
+        if (lv < lu + 1 && lu + 1 <= maxIters) {
+          layer.set(v.id, lu + 1);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
 
     const cols = new Map();
     nodes.forEach(n => {
-      let c = 2;
-      if (n.kind === "source_group") c = 0;
-      else if (n.kind === "assumption") c = 2;
-      else if (n.kind === "external") c = 4;
-      else if (n.kind === "assessment") {
-        if (incomingAsm.has(n.id) && !outgoingAsm.has(n.id)) c = 3;
-        else if (outgoingAsm.has(n.id)) c = 1;
-        else c = n.is_active ? 1 : 3;
+      const l = layer.get(n.id) || 0;
+      if (!cols.has(l)) cols.set(l, []);
+      cols.get(l).push(n);
+    });
+    const usedLayers = Array.from(cols.keys()).sort((a, b) => a - b);
+
+    // Connected components (excluding source hubs) for visual banding
+    const undir = new Map();
+    nodes.forEach(n => undir.set(n.id, []));
+    edges.forEach(e => {
+      const u = nodeById.get(e.source), v = nodeById.get(e.target);
+      if (!u || !v || u.kind === "source_group" || v.kind === "source_group" || u.id === v.id) return;
+      undir.get(u.id).push(v.id);
+      undir.get(v.id).push(u.id);
+    });
+    const compList = [];
+    const seenC = new Set();
+    nodes.forEach(n => {
+      if (seenC.has(n.id)) return;
+      const comp = [];
+      const stack = [n.id];
+      seenC.add(n.id);
+      while (stack.length) {
+        const cur = stack.pop();
+        comp.push(cur);
+        (undir.get(cur) || []).forEach(nb => {
+          if (!seenC.has(nb)) { seenC.add(nb); stack.push(nb); }
+        });
       }
-      if (!cols.has(c)) cols.set(c, []);
-      cols.get(c).push(n);
+      comp.sort();
+      compList.push(comp);
+    });
+    compList.sort((a, b) => b.length - a.length || a[0].localeCompare(b[0]));
+    const compIdx = new Map();
+    compList.forEach((comp, i) => comp.forEach(id => compIdx.set(id, i)));
+
+    // Initial ordering per column
+    usedLayers.forEach((l, idx) => {
+      cols.get(l).sort((a, b) => (compIdx.get(a.id) - compIdx.get(b.id)) || String(a.id).localeCompare(String(b.id)));
+      cols.get(l).forEach((n, row) => { n._colIdx = idx; n._ord = row; });
     });
 
-    const usedCols = Array.from(cols.keys()).sort((a, b) => a - b);
-    const colStep = 285;
-    const nodeW = 204;
-    const nodeH = 56;
-    const rowStep = 76;
-    const maxRows = Math.max(1, ...usedCols.map(c => cols.get(c).length));
-    const canvasH = Math.max(360, maxRows * rowStep + 76);
-    const colIdx = new Map();
-    usedCols.forEach((c, idx) => {
-      colIdx.set(c, idx);
-      const x = 128 + idx * colStep;
-      const list = cols.get(c).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
-      const step = Math.max(rowStep, (canvasH - 72) / Math.max(list.length, 1));
-      const startY = list.length > 1 ? (canvasH - step * (list.length - 1)) / 2 : canvasH / 2;
+    // Two barycenter sweeps to reduce crossings
+    const inNbs = new Map(), outNbs = new Map();
+    nodes.forEach(n => { inNbs.set(n.id, []); outNbs.set(n.id, []); });
+    edges.forEach(e => {
+      const u = nodeById.get(e.source), v = nodeById.get(e.target);
+      if (!u || !v || u._colIdx === v._colIdx) return;
+      if (u._colIdx < v._colIdx) { inNbs.get(v.id).push(u); outNbs.get(u.id).push(v); }
+      else { outNbs.get(v.id).push(u); inNbs.get(u.id).push(v); }
+    });
+    for (let sweep = 0; sweep < 2; sweep++) {
+      for (let ci = 1; ci < usedLayers.length; ci++) {
+        const list = cols.get(usedLayers[ci]);
+        list.forEach(n => {
+          const nbs = inNbs.get(n.id) || [];
+          n._bc = nbs.length ? (nbs.reduce((s, x) => s + x._ord, 0) / nbs.length) : n._ord;
+        });
+        list.sort((a, b) => (a._bc - b._bc) || (compIdx.get(a.id) - compIdx.get(b.id)) || String(a.id).localeCompare(String(b.id)));
+        list.forEach((n, r) => { n._ord = r; });
+      }
+      for (let ci = usedLayers.length - 2; ci >= 0; ci--) {
+        const list = cols.get(usedLayers[ci]);
+        list.forEach(n => {
+          const nbs = outNbs.get(n.id) || [];
+          n._bc = nbs.length ? (nbs.reduce((s, x) => s + x._ord, 0) / nbs.length) : n._ord;
+        });
+        list.sort((a, b) => (a._bc - b._bc) || (compIdx.get(a.id) - compIdx.get(b.id)) || String(a.id).localeCompare(String(b.id)));
+        list.forEach((n, r) => { n._ord = r; });
+      }
+    }
+
+    const colStep = 315;
+    const nodeW = 228;
+    const nodeH = 66;
+    const rowStep = 86;
+    const topPad = 48;
+    const bottomPad = 24;
+    const maxRows = Math.max(1, ...usedLayers.map(l => cols.get(l).length));
+    const canvasH = Math.max(300, topPad + bottomPad + maxRows * rowStep);
+
+    const nonSrcLayers = usedLayers.filter(l => cols.get(l).some(n => n.kind !== "source_group"));
+    const colHeaders = [];
+    usedLayers.forEach((l, idx) => {
+      const list = cols.get(l);
+      const x = 136 + idx * colStep;
+      const step = Math.max(rowStep, (canvasH - topPad - bottomPad) / Math.max(list.length, 1));
+      const usableH = canvasH - topPad - bottomPad;
+      const startY = list.length > 1 ? topPad + (usableH - step * (list.length - 1)) / 2 : topPad + usableH / 2;
       list.forEach((item, i) => {
         item.x = x;
         item.y = Math.round(startY + i * step);
         item._colIdx = idx;
       });
+      const allSrc = list.every(n => n.kind === "source_group");
+      const allAsm = list.every(n => n.kind === "assumption");
+      const nsPos = nonSrcLayers.indexOf(l);
+      let label = "Assessments";
+      if (allSrc) label = list.some(n => n.is_shared) ? "Shared Sources" : "Source Hub";
+      else if (allAsm) label = graphShowAllAssumptions ? "Assumptions" : "Shared Assumptions";
+      else if (nonSrcLayers.length === 1) label = "Assessments";
+      else if (nsPos === 0) label = "Upstream / Roots";
+      else if (nsPos === nonSrcLayers.length - 1) label = "Downstream";
+      else label = "Intermediate";
+      colHeaders.push({ colIdx: idx, x, label });
     });
 
     return {
-      nodes, edges,
-      width: Math.max(920, usedCols.length * colStep + 120),
+      nodes, edges, colHeaders,
+      width: Math.max(760, usedLayers.length * colStep + 60),
       height: canvasH,
       nodeW, nodeH,
-      hiddenSourceCount: showSrc ? 0 : srcHubs.length,
-      totalSourceCount: srcHubs.length
+      hiddenUnlinked,
+      hiddenLocalAssumptionCount,
+      sharedSourceCount,
+      totalSourceCount: allSrcHubs.length
     };
+  }
+
+  function populateGraphSuggestions() {
+    const dl = document.getElementById("blastSuggestions");
+    const inp = document.getElementById("blastInput");
+    const nodes = (workspace.graph && workspace.graph.nodes) || [];
+    if (dl) {
+      const seen = new Set();
+      const opts = [];
+      const add = (val, desc) => {
+        if (!val || seen.has(val)) return;
+        seen.add(val);
+        opts.push(`<option value="${esc(val)}">${esc(desc || "")}</option>`);
+      };
+      nodes.filter(n => n.kind === "assumption" && n.is_shared).forEach(n => add(n.id, n.statement || "Shared assumption"));
+      nodes.filter(n => n.kind === "assessment" && n.is_active).forEach(n => add(n.assessment_id, n.full_title || n.sub || ""));
+      nodes.filter(n => n.kind === "source_group" && n.is_shared).forEach(n => add(n.id, n.sub || "Shared source hub"));
+      dl.innerHTML = opts.slice(0, 60).join("");
+    }
+    if (inp) {
+      const sample = nodes.find(n => n.kind === "assumption" && n.is_shared)
+        || nodes.find(n => n.kind === "assessment" && n.is_active);
+      inp.placeholder = sample
+        ? `e.g. ${sample.kind === "assessment" ? sample.assessment_id : sample.id} or grp:source`
+        : "Assessment ID, #A# anchor, or grp:source";
+    }
   }
 
   function renderGraph() {
@@ -5934,29 +6697,72 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const wrap = document.getElementById("graphWrap");
     const metaEl = document.getElementById("graphMeta");
     const emptyEl = document.getElementById("graphEmptyNote");
+    const trayEl = document.getElementById("graphStandaloneTray");
     if (!svg) return;
 
+    populateGraphSuggestions();
+
     const rawG = workspace.graph || { nodes: [], edges: [] };
-    const g = layoutGraphClient(rawG);
+    const traceTarget = activeBlast ? activeBlast.target : null;
+    const neighborhood = computeNeighborhood(rawG, traceTarget, activeGraphNodeId);
+    const hasSelection = Boolean(activeBlast || activeGraphNodeId);
+    if (!hasSelection && graphFocusSelected) graphFocusSelected = false;
+
+    const g = layoutGraphClient(rawG, neighborhood);
+
     const chkActive = document.getElementById("gActiveOnly");
     const chkSrc = document.getElementById("gShowSources");
+    const chkUnlinked = document.getElementById("gShowUnlinked");
+    const chkAllAssump = document.getElementById("gShowAllAssumptions");
+    const chkFocus = document.getElementById("gFocusSelected");
     if (chkActive) chkActive.checked = graphActiveOnly;
-    if (chkSrc) chkSrc.checked = (graphShowSources === null ? g.totalSourceCount <= 8 : graphShowSources);
+    if (chkSrc) chkSrc.checked = graphShowSources;
+    if (chkUnlinked) chkUnlinked.checked = graphShowUnlinked;
+    if (chkAllAssump) chkAllAssump.checked = graphShowAllAssumptions;
+    if (chkFocus) {
+      chkFocus.checked = graphFocusSelected;
+      chkFocus.disabled = !hasSelection;
+    }
 
-    const relEdges = g.edges.filter(e => e.rel !== "source_group" && e.rel !== "has_assumption");
     if (emptyEl) {
       if (BOOT.is_single_file) {
         emptyEl.textContent = "This is a single-file export; dependency graphs require exporting a workspace directory.";
         emptyEl.classList.remove("hidden");
-      } else if (!relEdges.length) {
-        emptyEl.textContent = "No cross-assessment links recorded yet. Assessments connect here when they declare links[] or cite internal://assessments/ sources.";
+      } else if (!g.nodes.length) {
+        if (g.hiddenUnlinked.length) {
+          emptyEl.innerHTML = `No cross-assessment links found yet. ${g.hiddenUnlinked.length} standalone assessment(s) are listed below, or <button type="button" class="secondary small" data-action="graph-show-unlinked">show them on the canvas</button>.`;
+        } else {
+          emptyEl.textContent = "No matching assessments to display. Try relaxing the graph filters above.";
+        }
         emptyEl.classList.remove("hidden");
       } else {
         emptyEl.classList.add("hidden");
       }
     }
+
     if (metaEl) {
-      metaEl.textContent = `${g.nodes.length} nodes \u00b7 ${g.edges.length} edges` + (g.hiddenSourceCount ? ` (${g.hiddenSourceCount} source hubs hidden for readability)` : "");
+      const hiddenBits = [];
+      if (g.hiddenUnlinked.length) hiddenBits.push(`${g.hiddenUnlinked.length} standalone hidden`);
+      if (g.hiddenLocalAssumptionCount) hiddenBits.push(`${g.hiddenLocalAssumptionCount} local assumptions hidden`);
+      if (!graphShowSources && g.sharedSourceCount) hiddenBits.push(`${g.sharedSourceCount} shared source hubs off`);
+      metaEl.textContent = `${g.nodes.length} shown \u00b7 ${g.edges.length} links` + (hiddenBits.length ? ` (${hiddenBits.join(" \u00b7 ")})` : "");
+    }
+
+    if (trayEl) {
+      if (g.hiddenUnlinked.length && !BOOT.is_single_file) {
+        trayEl.classList.remove("hidden");
+        const chips = g.hiddenUnlinked.map(n => {
+          const title = n.full_title || n.sub || "";
+          return `<span class="pill" style="gap:6px; padding:3px 8px;">
+            <button type="button" class="ghost mono small" style="padding:0; font-weight:600; color:var(--fg);" data-action="graph-quick-trace" data-target="${esc(n.assessment_id)}" data-node-id="${esc(n.id)}" title="${esc(title)}">${esc(n.label)}</button>
+            <button type="button" class="ghost small" style="padding:0; color:var(--primary-text);" data-action="select-asm" data-aid="${esc(n.assessment_id)}" data-ver="${Number(n.version || 1)}" title="Open in Review">Open &rarr;</button>
+          </span>`;
+        }).join("");
+        trayEl.innerHTML = `<details class="inline-more"><summary>Standalone assessments with no cross-links (${g.hiddenUnlinked.length})</summary><div class="inline-more-body"><div class="graph-chips">${chips}</div></div></details>`;
+      } else {
+        trayEl.classList.add("hidden");
+        trayEl.innerHTML = "";
+      }
     }
 
     svg.setAttribute("viewBox", `0 0 ${g.width} ${g.height}`);
@@ -5965,7 +6771,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       svg.style.minWidth = `${g.width}px`;
     } else {
       svg.style.width = "100%";
-      svg.style.minWidth = "680px";
+      svg.style.minWidth = g.nodes.length ? "680px" : "320px";
     }
     document.querySelectorAll('[data-action="graph-zoom"]').forEach(zb => {
       const activeZoom = (zb.dataset.zoom === "100" ? "100" : "fit") === graphZoomMode;
@@ -5974,31 +6780,37 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     });
 
     const byId = new Map(g.nodes.map(n => [n.id, n]));
-    const hlNodes = new Set();
-    if (activeBlast) {
-      const tok = parseTargetToken(activeBlast.target);
-      hlNodes.add(activeBlast.target);
-      g.nodes.forEach(n => {
-        if (n.id === tok.raw || n.id === `ext:${tok.raw}`) hlNodes.add(n.id);
-        if (n.kind === "assessment" && n.assessment_id === tok.base && (tok.ver === null || n.version === tok.ver) && !tok.anchor) hlNodes.add(n.id);
-      });
-      (activeBlast.impacted_ids || []).forEach(aid => {
-        g.nodes.forEach(n => { if (n.assessment_id === aid && n.is_active) hlNodes.add(n.id); });
-      });
-    }
-    const hasHl = hlNodes.size > 0;
+    const seedIds = neighborhood.seedIds;
+    const downIds = neighborhood.downstreamIds;
+    const upIds = neighborhood.upstreamIds;
+    const hasHl = hasSelection && (seedIds.size > 0 || downIds.size > 0 || upIds.size > 0);
     const hw = g.nodeW / 2;
     const hh = g.nodeH / 2;
 
-    let out = `<title>Assessment dependency and impact graph</title><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" /></marker><marker id="arrPri" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" /></marker></defs>`;
+    let out = `<title>Assessment dependency and impact graph</title><defs>` +
+      `<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" /></marker>` +
+      `<marker id="arrPri" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" /></marker>` +
+      `<marker id="arrUp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-1)" /></marker>` +
+      `</defs>`;
+
+    // Column headers strip
+    (g.colHeaders || []).forEach(ch => {
+      out += `<g opacity="0.9">
+        <line x1="${ch.x}" y1="30" x2="${ch.x}" y2="${g.height - 10}" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 4" opacity="0.55" />
+        <rect x="${ch.x - 76}" y="8" width="152" height="20" rx="10" fill="var(--card)" stroke="var(--border)" stroke-width="1" />
+        <text x="${ch.x}" y="22" text-anchor="middle" fill="var(--muted)" font-size="10.5" font-weight="700">${esc(ch.label.toUpperCase())}</text>
+      </g>`;
+    });
 
     g.edges.forEach(e => {
       const a = byId.get(e.source), b = byId.get(e.target);
       if (!a || !b) return;
-      const hit = hasHl && hlNodes.has(e.source) && hlNodes.has(e.target);
-      const op = hasHl ? (hit ? "1" : "0.14") : "0.78";
-      const stroke = hit ? "var(--primary)" : "var(--muted)";
-      const marker = hit ? "url(#arrPri)" : "url(#arr)";
+      const isDown = hasHl && downIds.has(e.source) && downIds.has(e.target);
+      const isUp = hasHl && !isDown && (upIds.has(e.source) || seedIds.has(e.source)) && (upIds.has(e.target) || seedIds.has(e.target));
+      const op = hasHl ? (isDown ? "1" : isUp ? "0.95" : "0.13") : "0.78";
+      const stroke = isDown ? "var(--primary)" : isUp ? "var(--chart-1)" : "var(--muted)";
+      const marker = isDown ? "url(#arrPri)" : isUp ? "url(#arrUp)" : "url(#arr)";
+      const sw = isDown ? 2.4 : isUp ? 2.0 : 1.35;
       let pathD = "";
       let lx = 0, ly = 0;
       const colSpan = Math.abs((b._colIdx || 0) - (a._colIdx || 0));
@@ -6019,21 +6831,26 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         lx = (x1 + x2) / 2;
         ly = colSpan > 1 ? yCurve + 4 : ((a.y + b.y) / 2 - 6);
       }
-      const lbl = trunc(e.label || e.rel, 16);
-      const lw = Math.max(30, lbl.length * 7.2 + 8);
-      const edgeTitle = [e.rel, e.label, e.note].filter(Boolean).join(" \u2014 ");
+      const rawLbl = EDGE_IMPACT_LABEL[e.rel] || e.label || e.rel;
+      const lbl = trunc(rawLbl, 18);
+      const lw = Math.max(36, lbl.length * 6.8 + 10);
+      const edgeTitle = [rawLbl, e.rel !== rawLbl ? `(${e.rel})` : "", e.note].filter(Boolean).join(" \u2014 ");
+      const txtColor = isDown ? "var(--primary-text)" : isUp ? "var(--chart-1)" : "var(--muted)";
       out += `<g opacity="${op}"><title>${esc(edgeTitle)}</title>
-        <path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${hit ? 2.4 : 1.35}" marker-end="${marker}" />
-        <rect x="${lx - lw / 2}" y="${ly - 9}" width="${lw}" height="15" rx="4" fill="var(--bg)" opacity="0.92" />
-        <text x="${lx}" y="${ly + 2}" text-anchor="middle" fill="${hit ? "var(--primary-text)" : "var(--muted)"}" font-size="11.5" class="mono">${esc(lbl)}</text>
+        <path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${sw}" marker-end="${marker}" />
+        <rect x="${lx - lw / 2}" y="${ly - 9}" width="${lw}" height="15" rx="4" fill="var(--bg)" opacity="0.94" />
+        <text x="${lx}" y="${ly + 2}" text-anchor="middle" fill="${txtColor}" font-size="11">${esc(lbl)}</text>
       </g>`;
     });
 
     g.nodes.forEach(n => {
-      const stroke = n.kind === "assumption" ? "var(--chart-3)" : n.kind === "source_group" ? "var(--chart-1)" : n.kind === "external" ? "var(--muted)" : statusColor(n.status);
-      const hit = hasHl && hlNodes.has(n.id);
-      const op = hasHl ? (hit ? "1" : "0.24") : "1";
-      const rx = n.kind === "assessment" ? 8 : 20;
+      const isSeed = hasHl && seedIds.has(n.id);
+      const isDown = hasHl && downIds.has(n.id);
+      const isUp = hasHl && !isDown && upIds.has(n.id);
+      const baseStroke = n.kind === "assumption" ? "var(--chart-3)" : n.kind === "source_group" ? "var(--chart-1)" : n.kind === "external" ? "var(--muted)" : statusColor(n.status);
+      const stroke = (isSeed || isDown) ? "var(--primary)" : isUp ? "var(--chart-1)" : baseStroke;
+      const op = hasHl ? ((isSeed || isDown || isUp) ? "1" : "0.22") : "1";
+      const rx = n.kind === "assessment" ? 8 : 18;
       let dash = "";
       let dbl = false;
       if (n.kind === "assessment") {
@@ -6041,15 +6858,40 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         else if (["collection-gap", "rejected", "retracted"].includes(n.status)) dbl = true;
       }
       const clickTarget = n.kind === "assessment" ? `${n.assessment_id}` : n.id;
-      const lblShort = trunc(n.label, 24);
-      const subShort = trunc(n.sub || "", 27);
-      const fullTitle = `${n.label}${n.sub ? " \u2014 " + n.sub : ""}${n.status ? " [" + plainStatus(n.status) + "]" : ""}`;
-      out += `<g class="node-g" role="button" tabindex="0" aria-label="${esc(fullTitle)}" opacity="${op}" data-action="graph-node" data-target="${esc(clickTarget)}" data-kind="${esc(n.kind)}" data-aid="${esc(n.assessment_id || "")}" data-ver="${Number(n.version || 0)}">
+      const leftX = n.x - hw + 11;
+      const rightX = n.x + hw - 11;
+      let line1 = trunc(n.label, 22);
+      let line1Right = "";
+      let line2 = trunc(n.sub || "", 32);
+      let line3 = "";
+      if (n.kind === "assessment") {
+        line1Right = n.tier ? `T${n.tier}` : "";
+        line2 = trunc(n.full_title || n.sub || "", 32);
+        const bits = [plainStatus(n.status)];
+        if (typeof n.unique_source_count === "number") bits.push(`${n.unique_source_count} src`);
+        if (n.kac_count) bits.push(`${n.kac_count} KAC`);
+        line3 = trunc(bits.join(" \u00b7 "), 36);
+      } else if (n.kind === "assumption") {
+        line1Right = n.fragility && n.fragility !== "unknown" ? String(n.fragility).toUpperCase() : "";
+        line2 = trunc(n.statement || n.sub || "", 32);
+        const depTxt = n.referenced_by_count ? `${n.referenced_by_count} dep` : "local";
+        line3 = trunc(`${n.status || "unverified"} \u00b7 ${depTxt}`, 36);
+      } else if (n.kind === "source_group") {
+        line1 = trunc(n.label, 28);
+        line2 = n.sub || "Source publisher hub";
+        line3 = n.is_shared ? "Shared source hub" : "Single-assessment source";
+      } else {
+        line3 = n.sub || "external";
+      }
+      const fullTitle = `${n.label}${(n.full_title || n.statement || n.sub) ? " \u2014 " + (n.full_title || n.statement || n.sub) : ""}${n.status ? " [" + plainStatus(n.status) + "]" : ""}`;
+      out += `<g class="node-g${isSeed ? " is-seed" : ""}" role="button" tabindex="0" aria-label="${esc(fullTitle)}" opacity="${op}" data-action="graph-node" data-target="${esc(clickTarget)}" data-node-id="${esc(n.id)}" data-kind="${esc(n.kind)}" data-aid="${esc(n.assessment_id || "")}" data-ver="${Number(n.version || 0)}">
         <title>${esc(fullTitle)}</title>
-        <rect x="${n.x - hw}" y="${n.y - hh}" width="${g.nodeW}" height="${g.nodeH}" rx="${rx}" fill="var(--card)" stroke="${hit ? "var(--primary)" : stroke}" stroke-width="${hit ? 2.8 : 1.7}" ${dash} />
-        ${dbl ? `<rect x="${n.x - hw + 3.5}" y="${n.y - hh + 3.5}" width="${g.nodeW - 7}" height="${g.nodeH - 7}" rx="${Math.max(4, rx - 2)}" fill="none" stroke="${hit ? "var(--primary)" : stroke}" stroke-width="1" opacity="0.65" />` : ""}
-        <text x="${n.x}" y="${n.y - 5}" text-anchor="middle" fill="var(--fg)" font-weight="600" font-size="12" class="mono">${esc(lblShort)}</text>
-        <text x="${n.x}" y="${n.y + 13}" text-anchor="middle" fill="var(--muted)" font-size="11.5">${esc(subShort)}</text>
+        <rect x="${n.x - hw}" y="${n.y - hh}" width="${g.nodeW}" height="${g.nodeH}" rx="${rx}" fill="var(--card)" stroke="${stroke}" stroke-width="${isSeed ? 3.0 : (isDown || isUp) ? 2.4 : 1.7}" ${dash} />
+        ${dbl ? `<rect x="${n.x - hw + 3.5}" y="${n.y - hh + 3.5}" width="${g.nodeW - 7}" height="${g.nodeH - 7}" rx="${Math.max(4, rx - 2)}" fill="none" stroke="${stroke}" stroke-width="1" opacity="0.65" />` : ""}
+        <text x="${leftX}" y="${n.y - 12}" text-anchor="start" fill="var(--fg)" font-weight="600" font-size="11.5" class="mono">${esc(line1)}</text>
+        ${line1Right ? `<text x="${rightX}" y="${n.y - 12}" text-anchor="end" fill="var(--muted)" font-size="10.5" font-weight="700">${esc(line1Right)}</text>` : ""}
+        <text x="${leftX}" y="${n.y + 5}" text-anchor="start" fill="var(--fg)" font-size="11">${esc(line2)}</text>
+        <text x="${leftX}" y="${n.y + 21}" text-anchor="start" fill="var(--muted)" font-size="10.5">${esc(line3)}</text>
       </g>`;
     });
 
@@ -6057,45 +6899,160 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (wrap && !hasHl && graphZoomMode === "fit") wrap.scrollLeft = 0;
   }
 
-  async function onNodeClick(target, kind, aid, ver) {
+  async function onNodeClick(target, nodeId) {
+    activeGraphNodeId = nodeId || null;
     document.getElementById("blastInput").value = target;
     await runBlast(target);
-    if (kind === "assessment" && aid && ver && activeBlast && activeBlast.target === target) {
-      renderBlastPanel({ aid, ver });
-    }
   }
 
-  function renderBlastPanel(openMeta) {
+  function renderBlastPanel() {
     const p = document.getElementById("blastPanel");
-    if (!activeBlast) {
-      p.innerHTML = `<span class="muted">Click or press Enter on any node above to see which active assessments depend on it.</span>`;
-      return;
-    }
-    const directEntries = Object.entries(activeBlast.direct || {});
-    const transEntries = Object.entries(activeBlast.transitive || {});
+    if (!p) return;
+    const rawG = workspace.graph || { nodes: [], edges: [] };
+    const nodes = rawG.nodes || [];
+    const nodeById = new Map(nodes.map(n => [n.id, n]));
     const itemsByAid = new Map();
     (workspace.items || []).forEach(i => {
       if (!INACTIVE_STATUSES.has(i.status) && !itemsByAid.has(i.assessment_id)) itemsByAid.set(i.assessment_id, i);
     });
-    const canFlag = BOOT.mode === "live" && !BOOT.read_only && (activeBlast.impacted_count || 0) > 0;
-    const renderList = (entries, heading) => {
+
+    if (!activeBlast && !activeGraphNodeId) {
+      const quickChips = [];
+      const sharedAssumps = nodes.filter(n => n.kind === "assumption" && n.is_shared).slice(0, 3);
+      sharedAssumps.forEach(n => quickChips.push({ target: n.id, nodeId: n.id, label: n.id, kind: "Shared assumption" }));
+      const connectedAsms = [];
+      (rawG.edges || []).forEach(e => {
+        const s = nodeById.get(e.source);
+        if (s && s.kind === "assessment" && s.is_active && e.rel !== "has_assumption" && e.rel !== "source_group") {
+          if (!connectedAsms.some(x => x.id === s.id)) connectedAsms.push(s);
+        }
+      });
+      connectedAsms.slice(0, 3).forEach(n => quickChips.push({ target: n.assessment_id, nodeId: n.id, label: n.assessment_id, kind: "Upstream assessment" }));
+      nodes.filter(n => n.kind === "source_group" && n.is_shared).slice(0, 2).forEach(n => {
+        quickChips.push({ target: n.id, nodeId: n.id, label: n.id, kind: "Shared source" });
+      });
+      const chipsHtml = quickChips.length
+        ? `<div class="muted small" style="margin-top:8px;">Try inspecting:</div><div class="graph-chips">` +
+          quickChips.map(c => `<button type="button" class="secondary small mono" data-action="graph-quick-trace" data-target="${esc(c.target)}" data-node-id="${esc(c.nodeId)}" title="${esc(c.kind)}">${esc(c.label)}</button>`).join("") + `</div>`
+        : "";
+      p.innerHTML = `<div class="muted">Click any node above (or enter an ID / URI / <span class="mono">grp:source</span> in Trace) to inspect its full details, what it relies on (upstream), and what depends on it (downstream).</div>${chipsHtml}`;
+      return;
+    }
+
+    const target = activeBlast ? activeBlast.target : (activeGraphNodeId || "");
+    const selectedNode = (activeGraphNodeId && nodeById.get(activeGraphNodeId)) || null;
+    const neighborhood = computeNeighborhood(rawG, target, activeGraphNodeId);
+
+    // Header & details for selected node
+    let headerPills = `<span class="pill mono">${esc(target)}</span>`;
+    let detailHtml = "";
+    let openBtnHtml = "";
+    if (selectedNode) {
+      if (selectedNode.kind === "assessment") {
+        headerPills = `<span class="pill pri">Assessment</span> <span class="pill mono">${esc(selectedNode.label)}</span>` +
+          (selectedNode.status ? ` <span class="pill">${esc(plainStatus(selectedNode.status))}</span>` : "") +
+          (selectedNode.tier ? ` <span class="pill">Tier ${Number(selectedNode.tier)}</span>` : "");
+        if (selectedNode.full_title) detailHtml += `<div style="margin-top:6px; font-weight:600;">${esc(selectedNode.full_title)}</div>`;
+        if (selectedNode.kac_count) {
+          detailHtml += `<div class="muted small" style="margin-top:3px;">${selectedNode.kac_count} local KAC assumption(s)${selectedNode.high_risk_kac_count ? ` (${selectedNode.high_risk_kac_count} high risk)` : ""}</div>`;
+        }
+        openBtnHtml = `<button type="button" class="primary small" data-action="select-asm" data-aid="${esc(selectedNode.assessment_id)}" data-ver="${Number(selectedNode.version || 1)}">Open in Review &rarr;</button>`;
+      } else if (selectedNode.kind === "assumption") {
+        const frag = String(selectedNode.fragility || "unknown");
+        headerPills = `<span class="pill" style="border-color:var(--chart-3); color:var(--chart-3);">Assumption</span> <span class="pill mono">${esc(selectedNode.id)}</span>` +
+          (frag !== "unknown" ? ` <span class="pill${frag === "high" ? " warn" : ""}">${esc(frag)} risk</span>` : "") +
+          ` <span class="pill">${esc(selectedNode.status || "unverified")}</span>`;
+        detailHtml += selectedNode.statement
+          ? `<div style="margin-top:6px;">${esc(selectedNode.statement)}</div>`
+          : `<div class="muted small" style="margin-top:6px;">No local assumption statement recorded on this anchor.</div>`;
+        if (selectedNode.impact_if_wrong) {
+          detailHtml += `<div class="muted small" style="margin-top:4px;"><em>If wrong:</em> ${esc(selectedNode.impact_if_wrong)}</div>`;
+        }
+        const parentNode = selectedNode.parent_id ? nodeById.get(selectedNode.parent_id) : null;
+        if (parentNode && parentNode.kind === "assessment") {
+          openBtnHtml = `<button type="button" class="primary small" data-action="select-asm" data-aid="${esc(parentNode.assessment_id)}" data-ver="${Number(parentNode.version || 1)}">Open parent ${esc(parentNode.assessment_id)} &rarr;</button>`;
+        }
+      } else if (selectedNode.kind === "source_group") {
+        headerPills = `<span class="pill" style="border-color:var(--chart-1); color:var(--chart-1);">Source Hub</span> <span class="pill mono">${esc(selectedNode.id)}</span>`;
+        detailHtml += `<div class="muted small" style="margin-top:6px;">${esc(selectedNode.sub || "Source publisher hub")}</div>`;
+      } else {
+        headerPills = `<span class="pill">External</span> <span class="pill mono">${esc(selectedNode.label)}</span>`;
+      }
+    }
+
+    const focusBtnHtml = `<button type="button" class="${graphFocusSelected ? "primary" : "secondary"} small" data-action="graph-toggle-focus">${graphFocusSelected ? "Show full graph" : "Focus this chain"}</button>`;
+    const canFlag = BOOT.mode === "live" && !BOOT.read_only && activeBlast && (activeBlast.impacted_count || 0) > 0;
+    const flagBar = canFlag
+      ? `<div class="row" style="gap:6px; margin-top:10px;"><input id="flagReasonInput" type="text" aria-label="Reason for flagging impacted assessments" placeholder="Optional reason for flagging needs-review" style="flex:1; min-width:200px;" /><button type="button" class="warn small" data-action="flag-blast">Flag ${Number(activeBlast.impacted_count)} affected as needs re-check</button></div>` : "";
+
+    // Upstream column
+    const upEntries = neighborhood.upstreamDirect || [];
+    const upHtml = upEntries.length
+      ? `<div style="display:flex; flex-direction:column; gap:6px; margin-top:6px;">` + upEntries.map(u => {
+          const un = u.node;
+          const relLbl = EDGE_IMPACT_LABEL[u.rel] || u.rel;
+          const titleTxt = un.full_title || un.statement || un.sub || "";
+          const inspectTarget = un.kind === "assessment" ? un.assessment_id : un.id;
+          const openAid = un.kind === "assessment" ? un.assessment_id : (un.parent_id && nodeById.get(un.parent_id) ? nodeById.get(un.parent_id).assessment_id : null);
+          const openVer = un.kind === "assessment" ? un.version : (un.parent_id && nodeById.get(un.parent_id) ? nodeById.get(un.parent_id).version : null);
+          return `<div class="subbox inspector-item small">
+            <div class="between" style="gap:6px;">
+              <span><strong class="mono">${esc(un.label)}</strong> <span class="muted">(${esc(relLbl)})</span></span>
+              <span class="row" style="gap:4px;">
+                <button type="button" class="ghost small" style="padding:1px 6px;" data-action="graph-quick-trace" data-target="${esc(inspectTarget)}" data-node-id="${esc(un.id)}">Inspect</button>
+                ${openAid && openVer ? `<button type="button" class="secondary small" style="padding:1px 6px;" data-action="select-asm" data-aid="${esc(openAid)}" data-ver="${Number(openVer)}">Open &rarr;</button>` : ""}
+              </span>
+            </div>
+            ${titleTxt ? `<div class="muted">${esc(trunc(titleTxt, 90))}</div>` : ""}
+          </div>`;
+        }).join("") + `</div>`
+      : `<div class="muted small" style="margin-top:6px;">No upstream dependencies recorded for this item.</div>`;
+
+    // Downstream column
+    const directEntries = activeBlast ? Object.entries(activeBlast.direct || {}) : [];
+    const transEntries = activeBlast ? Object.entries(activeBlast.transitive || {}) : [];
+    const renderDownList = (entries, heading) => {
       if (!entries.length) return "";
-      return `<div style="margin-top:10px;"><div class="muted small" style="font-weight:700; margin-bottom:4px;">${esc(heading)} (${entries.length})</div><div style="display:flex; flex-direction:column; gap:6px;">` +
+      return `<div style="margin-top:6px;"><div class="muted small" style="font-weight:700; margin-bottom:4px;">${esc(heading)} (${entries.length})</div><div style="display:flex; flex-direction:column; gap:6px;">` +
         entries.map(([aid, whyList]) => {
           const recItem = itemsByAid.get(aid);
-          return `<div class="subbox between"><span><strong class="mono">${esc(aid)}</strong> \u2014 <span class="muted small mono">${esc(whyList.join("; "))}</span></span>${recItem ? `<button type="button" class="secondary small" data-action="select-asm" data-aid="${esc(aid)}" data-ver="${Number(recItem.version)}">Open &rarr;</button>` : ""}</div>`;
+          const asmNode = nodes.find(n => n.kind === "assessment" && n.assessment_id === aid && n.is_active);
+          const titleTxt = asmNode ? (asmNode.full_title || asmNode.sub || "") : (recItem ? (recItem.question || "") : "");
+          return `<div class="subbox inspector-item small">
+            <div class="between" style="gap:6px;">
+              <strong class="mono">${esc(aid)}</strong>
+              <span class="row" style="gap:4px;">
+                <button type="button" class="ghost small" style="padding:1px 6px;" data-action="graph-quick-trace" data-target="${esc(aid)}" data-node-id="${esc(asmNode ? asmNode.id : "")}">Inspect</button>
+                ${recItem ? `<button type="button" class="secondary small" style="padding:1px 6px;" data-action="select-asm" data-aid="${esc(aid)}" data-ver="${Number(recItem.version)}">Open &rarr;</button>` : ""}
+              </span>
+            </div>
+            ${titleTxt ? `<div class="muted">${esc(trunc(titleTxt, 90))}</div>` : ""}
+            <div class="muted mono" style="font-size:11px;">${esc(whyList.join("; "))}</div>
+          </div>`;
         }).join("") + `</div></div>`;
     };
-    const openBtnHtml = (openMeta && openMeta.aid && openMeta.ver)
-      ? `<div style="margin-top:10px;"><button type="button" class="secondary small" data-action="select-asm" data-aid="${esc(openMeta.aid)}" data-ver="${Number(openMeta.ver)}">Open ${esc(openMeta.aid)} (v${Number(openMeta.ver)}) in Review &rarr;</button></div>` : "";
-    const flagBar = canFlag
-      ? `<div class="row" style="gap:6px; margin-top:8px;"><input id="flagReasonInput" type="text" aria-label="Reason for flagging impacted assessments" placeholder="Optional reason for flagging needs-review" style="flex:1; min-width:200px;" /><button type="button" class="warn small" data-action="flag-blast">Flag ${Number(activeBlast.impacted_count)} affected as needs re-check</button></div>` : "";
-    p.innerHTML = `<div class="between" style="border-bottom:1px solid var(--border); padding-bottom:8px;">
-      <div><strong>Impact of:</strong> <span class="pill mono">${esc(activeBlast.target)}</span> <span class="muted" style="margin-left:8px;">Affected: <strong>${Number(activeBlast.impacted_count || 0)}</strong></span></div>
-    </div>${flagBar}` +
-    (directEntries.length || transEntries.length
-      ? renderList(directEntries, "Direct dependents") + renderList(transEntries, "Transitive dependents")
-      : `<div class="muted" style="margin-top:8px;">No active downstream assessments depend on this item.</div>`) + openBtnHtml;
+    const downHtml = (directEntries.length || transEntries.length)
+      ? renderDownList(directEntries, "Direct dependents") + renderDownList(transEntries, "Transitive dependents")
+      : `<div class="muted small" style="margin-top:6px;">No active downstream assessments depend on this item.</div>`;
+
+    const impactedCnt = activeBlast ? Number(activeBlast.impacted_count || 0) : 0;
+    p.innerHTML = `<div class="between" style="border-bottom:1px solid var(--border); padding-bottom:10px; align-items:flex-start;">
+      <div style="flex:1; min-width:220px;">
+        <div class="row" style="gap:6px;">${headerPills}</div>
+        ${detailHtml}
+      </div>
+      <div class="row" style="gap:6px;">${focusBtnHtml}${openBtnHtml}</div>
+    </div>${flagBar}
+    <div class="grid2 inspector-grid">
+      <div>
+        <div class="step-kicker" style="color:var(--chart-1);">Relies on (Upstream) &middot; ${upEntries.length}</div>
+        ${upHtml}
+      </div>
+      <div>
+        <div class="step-kicker" style="color:var(--primary-text);">Affected if this changes (Downstream) &middot; ${impactedCnt}</div>
+        ${downHtml}
+      </div>
+    </div>`;
   }
 
   async function flagBlastImpacted() {
@@ -6272,7 +7229,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (act === "blast-trace") {
       const inp = document.getElementById("blastInput");
       const t = inp ? (inp.value || "").trim() : "";
-      if (t) runBlast(t);
+      if (t) { activeGraphNodeId = null; runBlast(t); }
       else {
         toast("Enter an assessment ID, #A# anchor, or source hub to trace.", true);
         if (inp) inp.focus();
@@ -6281,12 +7238,33 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     }
     if (act === "blast-clear") {
       activeBlast = null;
+      activeGraphNodeId = null;
+      graphFocusSelected = false;
       document.getElementById("blastInput").value = "";
       renderGraph(); renderBlastPanel();
       return;
     }
     if (act === "graph-node") {
-      onNodeClick(el.dataset.target, el.dataset.kind, el.dataset.aid, Number(el.dataset.ver || 0));
+      onNodeClick(el.dataset.target, el.dataset.nodeId);
+      return;
+    }
+    if (act === "graph-quick-trace") {
+      const t = el.dataset.target || "";
+      if (!t) return;
+      activeGraphNodeId = el.dataset.nodeId || null;
+      const inp = document.getElementById("blastInput");
+      if (inp) inp.value = t;
+      runBlast(t);
+      return;
+    }
+    if (act === "graph-toggle-focus") {
+      graphFocusSelected = !graphFocusSelected;
+      renderGraph(); renderBlastPanel();
+      return;
+    }
+    if (act === "graph-show-unlinked") {
+      graphShowUnlinked = true;
+      renderGraph();
       return;
     }
     if (act === "graph-zoom") {
@@ -6296,6 +7274,40 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     }
     if (act === "flag-blast") { flagBlastImpacted(); return; }
     if (act === "filter-model") { filterByModelProfile(el.dataset.model, el.dataset.effort); return; }
+    if (act === "models-filter") { modelsFilter = el.dataset.filter || "all"; renderModelsView(); return; }
+    if (act === "models-sel-visible") {
+      const items = getModelsScopedItems();
+      const { rows } = getModelsFilteredRows(items);
+      rows.forEach(i => { if (!["superseded", "retracted"].includes(i.status)) modelsSelected.add(keyOf(i)); });
+      renderModelsView();
+      return;
+    }
+    if (act === "models-sel-unrecorded") {
+      const items = getModelsScopedItems();
+      items.forEach(i => {
+        if (!["superseded", "retracted"].includes(i.status) && (!i.model || !String(i.model).trim())) modelsSelected.add(keyOf(i));
+      });
+      renderModelsView();
+      return;
+    }
+    if (act === "models-sel-placeholders") {
+      const items = getModelsScopedItems();
+      items.forEach(i => {
+        if (!["superseded", "retracted"].includes(i.status) && isPlaceholderModel(i.model)) modelsSelected.add(keyOf(i));
+      });
+      renderModelsView();
+      return;
+    }
+    if (act === "models-sel-clear") { modelsSelected.clear(); renderModelsView(); return; }
+    if (act === "models-batch-stamp") { submitBatchProvenance(false); return; }
+    if (act === "models-batch-clear") { submitBatchProvenance(true); return; }
+    if (act === "models-batch-cli") {
+      const byKey = new Map((workspace.items || []).map(i => [keyOf(i), i]));
+      const sel = Array.from(modelsSelected).map(k => byKey.get(k)).filter(Boolean);
+      const cmd = buildBatchStampCliCommand(sel, false);
+      if (cmd) copyStr(cmd, "Copied batch stamp-provenance CLI command.");
+      return;
+    }
     if (act === "print-brief") { window.print(); return; }
     if (act === "copy-brief") { copyBriefMarkdown(); return; }
   });
@@ -6341,10 +7353,37 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       return;
     }
     if (act === "models-active") { modelsActiveOnly = Boolean(el.checked); renderModelsView(); return; }
+    if (act === "models-row-chk") {
+      const k = el.dataset.key;
+      if (k) {
+        if (el.checked) modelsSelected.add(k);
+        else modelsSelected.delete(k);
+      }
+      updateModelsBatchButtons();
+      return;
+    }
+    if (act === "models-all-chk") {
+      const items = getModelsScopedItems();
+      const { rows } = getModelsFilteredRows(items);
+      rows.forEach(i => {
+        if (["superseded", "retracted"].includes(i.status)) return;
+        if (el.checked) modelsSelected.add(keyOf(i));
+        else modelsSelected.delete(keyOf(i));
+      });
+      renderModelsView();
+      return;
+    }
+    if (act === "models-batch") {
+      modelsBatch[el.dataset.batchField] = el.value;
+      return;
+    }
     if (act === "graph-opts") {
       graphActiveOnly = Boolean(document.getElementById("gActiveOnly").checked);
       graphShowSources = Boolean(document.getElementById("gShowSources").checked);
-      renderGraph();
+      graphShowUnlinked = Boolean(document.getElementById("gShowUnlinked").checked);
+      graphShowAllAssumptions = Boolean(document.getElementById("gShowAllAssumptions").checked);
+      graphFocusSelected = Boolean(document.getElementById("gFocusSelected").checked);
+      renderGraph(); renderBlastPanel();
       return;
     }
   });
@@ -6366,6 +7405,10 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       st[el.dataset.provField] = el.value;
       const pre = document.getElementById("stampCliPreview");
       if (pre) pre.textContent = buildStampCliCommand(activePayload.meta, st);
+      return;
+    }
+    if (act === "models-batch") {
+      modelsBatch[el.dataset.batchField] = el.value;
       return;
     }
     if (act === "lc") {
@@ -6394,7 +7437,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     if (ev.target && ev.target.id === "blastInput" && ev.key === "Enter") {
       ev.preventDefault();
       const t = (ev.target.value || "").trim();
-      if (t) runBlast(t);
+      if (t) { activeGraphNodeId = null; runBlast(t); }
       else toast("Enter an assessment ID, #A# anchor, or source hub to trace.", true);
       return;
     }
@@ -6402,7 +7445,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const node = closest ? closest('.node-g[data-action="graph-node"]') : null;
     if (node && (ev.key === "Enter" || ev.key === " ")) {
       ev.preventDefault();
-      onNodeClick(node.dataset.target, node.dataset.kind, node.dataset.aid, Number(node.dataset.ver || 0));
+      onNodeClick(node.dataset.target, node.dataset.nodeId);
       return;
     }
     const tabBtn = closest ? closest('[role="tab"]') : null;
@@ -6426,6 +7469,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       updateHeader();
       populateClaimTypeFilter();
       populateModelFilter();
+      populateModelSuggestions();
       renderArchive();
       const first = (workspace.items || []).find(i => !INACTIVE_STATUSES.has(i.status)) || (workspace.items || [])[0];
       if (first) await loadAssessment(first.assessment_id, first.version, true);

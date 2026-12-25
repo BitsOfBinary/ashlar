@@ -698,6 +698,66 @@ class TestLifecycleAndCli(unittest.TestCase):
                 t_errs, _ = cti_assess.validate_record(t_rec, tp)
                 self.assertEqual(t_errs, [], (tp, t_errs))
 
+    def test_placeholder_helper_l0_model_source_and_batch_stamp(self) -> None:
+        self.assertTrue(cti_assess.is_placeholder_model("subagent"))
+        self.assertTrue(cti_assess.is_placeholder_model("subagent-r2"))
+        self.assertTrue(cti_assess.is_placeholder_model("unknown"))
+        self.assertFalse(cti_assess.is_placeholder_model("google/gemini-2.5-pro"))
+        self.assertFalse(cti_assess.is_placeholder_model(None))
+        self.assertFalse(cti_assess.is_placeholder_model(""))
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            snaps = d / "snapshots"
+            snaps.mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", snaps / "ASM-2026-006-E1.json")
+
+            def _make(fname: str, aid: str, model_val: str | None, status: str = "ai-candidate") -> Path:
+                r = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+                r["assessment_id"] = aid
+                r["status"] = status
+                r["provenance"]["model"] = model_val
+                r["provenance"]["model_source"] = "runtime" if model_val and model_val != "subagent" else None
+                out = d / fname
+                cti_assess.save_json(out, r)
+                return out
+
+            p_null = _make("a_null.json", "ASM-B-001", None)
+            p_ph = _make("b_ph.json", "ASM-B-002", "subagent-r2")
+            p_real = _make("c_real.json", "ASM-B-003", "anthropic/claude-opus-4-6")
+            p_term = _make("d_term.json", "ASM-B-004", None, status="superseded")
+
+            # L0 includes model_source when set and omits when None
+            l0_real = cti_assess.build_l0_entry(cti_assess.load_record(p_real), p_real, base_dir=d)
+            l0_null = cti_assess.build_l0_entry(cti_assess.load_record(p_null), p_null, base_dir=d)
+            self.assertEqual(l0_real["model_source"], "runtime")
+            self.assertNotIn("model_source", l0_null)
+
+            # Batch CLI: --dir --only-missing --include-placeholders updates null + placeholder, skips real + terminal
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cti_assess.main([
+                    "stamp-provenance", "--dir", str(d),
+                    "--only-missing", "--include-placeholders",
+                    "--no-env",
+                    "--model", "google/gemini-2.5-pro",
+                    "--reasoning-effort", "high",
+                    "--execution-mode", "isolated-subagents",
+                ])
+            self.assertEqual(rc, 0)
+            res = json.loads(buf.getvalue())
+            updated_ids = {u["assessment_id"] for u in res["updated"]}
+            skipped_ids = {s["assessment_id"] for s in res["skipped"]}
+            self.assertEqual(updated_ids, {"ASM-B-001", "ASM-B-002"})
+            self.assertEqual(skipped_ids, {"ASM-B-003", "ASM-B-004"})
+            self.assertEqual(res["failed"], [])
+
+            self.assertEqual(cti_assess.load_record(p_null)["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(cti_assess.load_record(p_null)["provenance"]["model_source"], "user-declared")
+            self.assertEqual(cti_assess.load_record(p_ph)["provenance"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(cti_assess.load_record(p_real)["provenance"]["model"], "anthropic/claude-opus-4-6")
+            self.assertIsNone(cti_assess.load_record(p_term)["provenance"]["model"])
+
     def test_multi_assessment_shared_sources_pir_query_and_blast_radius(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)

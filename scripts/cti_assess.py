@@ -218,6 +218,11 @@ PLACEHOLDER_MODEL_PATTERN = re.compile(
     r"^(?:subagent(?:[-_][a-z0-9]+)?|agent|llm|ai|model|unknown|default|auto|n/a|none|tbd)$",
     re.IGNORECASE,
 )
+
+
+def is_placeholder_model(val: Any) -> bool:
+    """Return True if val is a generic placeholder model name like 'subagent' or 'unknown'."""
+    return isinstance(val, str) and bool(val.strip()) and bool(PLACEHOLDER_MODEL_PATTERN.fullmatch(val.strip()))
 VALID_DIFFERENTIALS = {"high", "moderate", "low", "none"}
 VALID_PRIORITIES = {"high", "medium", "low"}
 VALID_LINK_RELATIONSHIPS = {
@@ -2135,7 +2140,7 @@ def _validate_evidence(
     p_msrc = prov.get("model_source")
     p_emode = prov.get("execution_mode")
     p_author = prov.get("author_type")
-    if isinstance(p_model, str) and PLACEHOLDER_MODEL_PATTERN.fullmatch(p_model.strip()):
+    if is_placeholder_model(p_model):
         warnings.append(
             f"{path}: provenance.model '{p_model}' looks like a generic placeholder; record a concrete model ID or set null when unknown."
         )
@@ -3440,7 +3445,7 @@ def build_l0_entry(
     if cal.get("outcome"):
         entry["outcome"] = cal["outcome"]
     prov = _as_dict(data.get("provenance"))
-    for prov_key in ("model", "reasoning_effort", "execution_mode"):
+    for prov_key in ("model", "reasoning_effort", "model_source", "execution_mode"):
         pval = prov.get(prov_key)
         if isinstance(pval, str) and pval:
             entry[prov_key] = pval
@@ -4611,6 +4616,133 @@ def stamp_provenance_record(
     if norm_note:
         summary["normalized_effort_note"] = norm_note
     return summary, errs, all_warns
+
+
+def stamp_provenance_batch(
+    paths: list[Path],
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+    model_source: str | None = None,
+    execution_mode: str | None = None,
+    agent_id: str | None = None,
+    from_env: bool = True,
+    clear_model: bool = False,
+    force: bool = False,
+    only_missing: bool = False,
+    include_placeholders: bool = False,
+    dry_run: bool = False,
+    schema_path: Path = DEFAULT_SCHEMA_PATH,
+) -> dict[str, Any]:
+    """Batch-stamp provenance across multiple assessment JSON files."""
+    def _clean_opt(val: str | None) -> str | None:
+        if val is None:
+            return None
+        s = val.strip()
+        return s if s else None
+
+    cli_model = _clean_opt(model)
+    cli_effort = _clean_opt(reasoning_effort)
+    cli_msrc = _clean_opt(model_source)
+    cli_emode = _clean_opt(execution_mode)
+    cli_agent = _clean_opt(agent_id)
+
+    env_model = _clean_opt(os.environ.get("ASHLAR_MODEL")) if from_env else None
+    env_effort = _clean_opt(os.environ.get("ASHLAR_REASONING_EFFORT")) if from_env else None
+    env_msrc = _clean_opt(os.environ.get("ASHLAR_MODEL_SOURCE")) if from_env else None
+    env_emode = _clean_opt(os.environ.get("ASHLAR_EXECUTION_MODE")) if from_env else None
+    env_agent = _clean_opt(os.environ.get("ASHLAR_AGENT_ID")) if from_env else None
+
+    if clear_model and (cli_model is not None or cli_effort is not None):
+        raise ValueError("--clear-model cannot be combined with --model or --reasoning-effort.")
+
+    eff_model = None if clear_model else (cli_model if cli_model is not None else env_model)
+    eff_effort_raw = None if clear_model else (cli_effort if cli_effort is not None else env_effort)
+    eff_msrc = None if clear_model else (cli_msrc if cli_msrc is not None else env_msrc)
+    eff_emode = cli_emode if cli_emode is not None else env_emode
+    eff_agent = cli_agent if cli_agent is not None else env_agent
+
+    if not clear_model and all(v is None for v in (eff_model, eff_effort_raw, eff_msrc, eff_emode, eff_agent)):
+        raise ValueError(
+            "No provenance values supplied. Pass flags "
+            "(--model, --reasoning-effort, --model-source, --execution-mode, --agent-id, --clear-model) "
+            "or set ASHLAR_MODEL / ASHLAR_REASONING_EFFORT / ASHLAR_MODEL_SOURCE / ASHLAR_EXECUTION_MODE / ASHLAR_AGENT_ID."
+        )
+
+    updated: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    warnings: list[str] = []
+
+    for p in paths:
+        rec = load_record(p)
+        aid = rec.get("assessment_id")
+        ver = int(rec.get("version", 1))
+        status = rec.get("status")
+        prov = rec.get("provenance") if isinstance(rec.get("provenance"), dict) else {}
+
+        if status in TERMINAL_STATUSES and not force:
+            skipped.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "reason": f"terminal status '{status}'",
+            })
+            continue
+
+        if only_missing:
+            cur_m = prov.get("model")
+            has_valid = (
+                isinstance(cur_m, str)
+                and bool(cur_m.strip())
+                and not (include_placeholders and is_placeholder_model(cur_m))
+            )
+            if has_valid:
+                skipped.append({
+                    "assessment_id": aid,
+                    "version": ver,
+                    "path": str(p),
+                    "reason": "model already recorded",
+                })
+                continue
+
+        summary, errs, warns = stamp_provenance_record(
+            p,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            model_source=model_source,
+            execution_mode=execution_mode,
+            agent_id=agent_id,
+            from_env=from_env,
+            clear_model=clear_model,
+            force=force,
+            dry_run=dry_run,
+            schema_path=schema_path,
+        )
+        warnings.extend(warns)
+        if errs:
+            failed.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "errors": errs,
+            })
+        else:
+            updated.append({
+                "assessment_id": aid,
+                "version": ver,
+                "path": str(p),
+                "saved": summary.get("saved", False),
+                "provenance": summary.get("provenance"),
+            })
+
+    return {
+        "updated": updated,
+        "skipped": skipped,
+        "failed": failed,
+        "warnings": warnings,
+        "dry_run": dry_run,
+    }
 
 
 def supersede_record(
@@ -7139,28 +7271,65 @@ def _cmd_start_review(args: argparse.Namespace) -> int:
 
 
 def _cmd_stamp_provenance(args: argparse.Namespace) -> int:
-    summary, errs, warns = stamp_provenance_record(
-        Path(args.file),
-        model=args.model,
-        reasoning_effort=args.reasoning_effort,
-        model_source=args.model_source,
-        execution_mode=args.execution_mode,
-        agent_id=args.agent_id,
-        from_env=args.from_env,
-        clear_model=args.clear_model,
-        force=args.force,
-        if_updated_at=args.if_updated_at,
-        dry_run=args.dry_run,
-        schema_path=Path(args.schema),
-    )
-    for w in warns:
-        print(f"WARN: {w}", file=sys.stderr)
-    if errs:
-        for e in errs:
-            print(f"ERROR: {e}", file=sys.stderr)
+    targets: list[Path] = [Path(f) for f in (args.file or [])]
+    if args.dir:
+        targets.extend(discover_assessment_files(Path(args.dir)))
+    if not targets:
+        print("ERROR: Provide one or more assessment JSON files or --dir <directory>.", file=sys.stderr)
         return 1
-    _write_stdout_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
-    return 0
+
+    if not args.dir and len(targets) == 1 and not args.only_missing:
+        summary, errs, warns = stamp_provenance_record(
+            targets[0],
+            model=args.model,
+            reasoning_effort=args.reasoning_effort,
+            model_source=args.model_source,
+            execution_mode=args.execution_mode,
+            agent_id=args.agent_id,
+            from_env=args.from_env,
+            clear_model=args.clear_model,
+            force=args.force,
+            if_updated_at=args.if_updated_at,
+            dry_run=args.dry_run,
+            schema_path=Path(args.schema),
+        )
+        for w in warns:
+            print(f"WARN: {w}", file=sys.stderr)
+        if errs:
+            for e in errs:
+                print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        _write_stdout_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+        return 0
+
+    if args.if_updated_at and len(targets) > 1:
+        print("ERROR: --if-updated-at cannot be combined with multiple target files.", file=sys.stderr)
+        return 1
+
+    try:
+        result = stamp_provenance_batch(
+            targets,
+            model=args.model,
+            reasoning_effort=args.reasoning_effort,
+            model_source=args.model_source,
+            execution_mode=args.execution_mode,
+            agent_id=args.agent_id,
+            from_env=args.from_env,
+            clear_model=args.clear_model,
+            force=args.force,
+            only_missing=args.only_missing,
+            include_placeholders=args.include_placeholders,
+            dry_run=args.dry_run,
+            schema_path=Path(args.schema),
+        )
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    for w in result["warnings"]:
+        print(f"WARN: {w}", file=sys.stderr)
+    _write_stdout_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    return 1 if result["failed"] else 0
 
 
 def _cmd_supersede(args: argparse.Namespace) -> int:
@@ -7420,7 +7589,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_sup.set_defaults(func=_cmd_supersede)
 
     p_stamp = sub.add_parser("stamp-provenance", help="Stamp model, reasoning_effort, model_source, execution_mode, or agent_id from CLI flags or ASHLAR_* env vars.")
-    p_stamp.add_argument("file", help="Assessment JSON file.")
+    p_stamp.add_argument("file", nargs="*", help="One or more assessment JSON files (or use --dir).")
+    p_stamp.add_argument("--dir", help="Directory of assessment JSON files to batch-stamp.")
+    p_stamp.add_argument("--only-missing", action="store_true", help="Only stamp assessments whose provenance.model is unset.")
+    p_stamp.add_argument("--include-placeholders", action="store_true", help="With --only-missing, also overwrite generic placeholder models like 'subagent'.")
     p_stamp.add_argument("--model", help="Canonical model identifier (overrides ASHLAR_MODEL).")
     p_stamp.add_argument("--reasoning-effort", help="Reasoning effort level: none|low|medium|high|max (aliases: minimal->low, xhigh->max; overrides ASHLAR_REASONING_EFFORT).")
     p_stamp.add_argument("--model-source", choices=sorted(VALID_MODEL_SOURCES), help="Provenance capture source (overrides ASHLAR_MODEL_SOURCE; auto-inferred as runtime for env vars or user-declared for CLI flags).")

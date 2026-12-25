@@ -252,9 +252,21 @@ class TestLiveLifecycleMutations(_ServerTestBase):
             self.assertEqual(code_ws, 200)
             ws = json.loads(raw_ws.decode("utf-8"))
             self.assertEqual(len(ws["items"]), 8)
-            node_ids = {n["id"] for n in ws["graph"]["nodes"]}
-            self.assertIn("ASM-2026-002#A3", node_ids)
-            self.assertIn("grp:GTIG", node_ids)
+            nodes_by_id = {n["id"]: n for n in ws["graph"]["nodes"]}
+            self.assertIn("ASM-2026-002#A3", nodes_by_id)
+            self.assertIn("grp:GTIG", nodes_by_id)
+            asm002_node = nodes_by_id["ASM-2026-002@v1"]
+            self.assertTrue(asm002_node["full_title"])
+            self.assertGreaterEqual(asm002_node["kac_count"], 1)
+            self.assertIn("high_risk_kac_count", asm002_node)
+            self.assertTrue(isinstance(asm002_node["evidence_refs"], list) and len(asm002_node["evidence_refs"]) > 0)
+            a3_node = nodes_by_id["ASM-2026-002#A3"]
+            self.assertTrue(a3_node["statement"])
+            self.assertTrue(a3_node["is_shared"])
+            self.assertGreaterEqual(a3_node["referenced_by_count"], 1)
+            gtig_node = nodes_by_id["grp:GTIG"]
+            self.assertTrue(gtig_node["is_shared"])
+            self.assertGreaterEqual(gtig_node["assessment_count"], 2)
             item002 = next(i for i in ws["items"] if i["assessment_id"] == "ASM-2026-002")
             self.assertIn("UNC6201", item002.get("question", ""))
 
@@ -569,6 +581,7 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
             ws_item = next(i for i in json.loads(raw_ws.decode("utf-8"))["items"] if i["assessment_id"] == "ASM-2026-006")
             self.assertEqual(ws_item["model"], "google/gemini-2.5-pro")
             self.assertEqual(ws_item["reasoning_effort"], "max")
+            self.assertEqual(ws_item["model_source"], "user-declared")
             self.assertEqual(ws_item["execution_mode"], "single-context")
 
             # clear_model resets model, reasoning_effort, model_source to None
@@ -684,7 +697,12 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
             code, _, raw = _http_request(url, "GET", "/")
             self.assertEqual(code, 200)
             html = raw.decode("utf-8")
-            for needle in ("tabModels", "viewModels", "renderModelsView", "drawer-provenance", "fModel", "fEffort", "stamp-provenance"):
+            for needle in (
+                "tabModels", "viewModels", "renderModelsView", "drawer-provenance",
+                "fModel", "fEffort", "stamp-provenance",
+                "modelSuggestions", "isPlaceholderModel", "submitBatchProvenance",
+                "Unset (null)", "google/gemini-2.5-pro",
+            ):
                 self.assertIn(needle, html)
 
             out_html = work / "bundle.html"
@@ -700,6 +718,88 @@ class TestModelProvenanceWorkbench(_ServerTestBase):
             cal = bundle["workspace"]["calibration"]
             self.assertIn("anthropic/claude-opus-4-6@high", cal["by_model"])
             self.assertIn("anthropic/claude-opus-4-6@high", cal["process_audit"]["by_model"])
+
+    def test_batch_provenance_endpoint_and_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            (work / "snapshots").mkdir()
+            shutil.copy2(EXAMPLES_DIR / "snapshots" / "ASM-2026-006-E1.json", work / "snapshots" / "ASM-2026-006-E1.json")
+
+            def _mk(name: str, aid: str, model_val: str | None = None, status: str = "ai-candidate") -> Path:
+                r = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "clickfix-lure-triage.json"))
+                r["assessment_id"] = aid
+                r["status"] = status
+                r["provenance"]["model"] = model_val
+                p = work / name
+                cti_assess.save_json(p, r)
+                return p
+
+            _mk("m1.json", "ASM-BAT-1", None)
+            _mk("m2.json", "ASM-BAT-2", "subagent")
+            _mk("m3.json", "ASM-BAT-3", None, status="superseded")
+
+            _, url, ctx = self._start_server(work)
+            hdr = {"X-Ashlar-Token": ctx["csrf_token"]}
+
+            # CSRF guard
+            c_nc, _, _ = _http_request(url, "POST", "/api/provenance/batch", body={"targets": [{"assessment_id": "ASM-BAT-1"}], "model": "x"})
+            self.assertEqual(c_nc, 403)
+
+            # Read-only guard
+            _, ro_url, ro_ctx = self._start_server(work, read_only=True)
+            c_ro, _, _ = _http_request(
+                ro_url, "POST", "/api/provenance/batch",
+                body={"targets": [{"assessment_id": "ASM-BAT-1"}], "model": "x"},
+                headers={"X-Ashlar-Token": ro_ctx["csrf_token"]},
+            )
+            self.assertEqual(c_ro, 403)
+
+            # Validation guards (400)
+            c_empty, _, _ = _http_request(url, "POST", "/api/provenance/batch", body={"targets": [], "model": "x"}, headers=hdr)
+            self.assertEqual(c_empty, 400)
+            c_nofield, _, _ = _http_request(url, "POST", "/api/provenance/batch", body={"targets": [{"assessment_id": "ASM-BAT-1"}]}, headers=hdr)
+            self.assertEqual(c_nofield, 400)
+
+            # Valid batch stamp: updates m1 & m2, skips terminal m3
+            c_ok, _, raw_ok = _http_request(
+                url, "POST", "/api/provenance/batch",
+                body={
+                    "targets": [
+                        {"assessment_id": "ASM-BAT-1", "version": 1},
+                        {"assessment_id": "ASM-BAT-2", "version": 1},
+                        {"assessment_id": "ASM-BAT-3", "version": 1},
+                    ],
+                    "model": "google/gemini-2.5-pro",
+                    "reasoning_effort": "high",
+                    "execution_mode": "isolated-subagents",
+                },
+                headers=hdr,
+            )
+            self.assertEqual(c_ok, 200, raw_ok.decode("utf-8"))
+            d_ok = json.loads(raw_ok.decode("utf-8"))
+            self.assertEqual({u["assessment_id"] for u in d_ok["updated"]}, {"ASM-BAT-1", "ASM-BAT-2"})
+            self.assertEqual({s["assessment_id"] for s in d_ok["skipped"]}, {"ASM-BAT-3"})
+            self.assertEqual(d_ok["failed"], [])
+
+            # Workspace L0 refreshed with model_source
+            c_ws, _, raw_ws = _http_request(url, "GET", "/api/workspace")
+            self.assertEqual(c_ws, 200)
+            ws_by_id = {i["assessment_id"]: i for i in json.loads(raw_ws.decode("utf-8"))["items"]}
+            self.assertEqual(ws_by_id["ASM-BAT-1"]["model"], "google/gemini-2.5-pro")
+            self.assertEqual(ws_by_id["ASM-BAT-1"]["model_source"], "user-declared")
+            self.assertEqual(ws_by_id["ASM-BAT-2"]["model"], "google/gemini-2.5-pro")
+            self.assertIsNone(ws_by_id["ASM-BAT-3"].get("model"))
+
+            # Batch clear_model resets m1 & m2
+            c_clr, _, raw_clr = _http_request(
+                url, "POST", "/api/provenance/batch",
+                body={"targets": [{"assessment_id": "ASM-BAT-1"}, {"assessment_id": "ASM-BAT-2"}], "clear_model": True},
+                headers=hdr,
+            )
+            self.assertEqual(c_clr, 200, raw_clr.decode("utf-8"))
+            d_clr = json.loads(raw_clr.decode("utf-8"))
+            self.assertEqual({u["assessment_id"] for u in d_clr["updated"]}, {"ASM-BAT-1", "ASM-BAT-2"})
+            self.assertIsNone(d_clr["updated"][0]["provenance"]["model"])
 
 
 class TestSecurityHardeningAndCsp(_ServerTestBase):
@@ -1022,11 +1122,14 @@ const workspace = {
   graph: {
     nodes: [
       { id: "grp:GTIG", kind: "source_group" },
-      { id: "ASM-1@v1", kind: "assessment", assessment_id: "ASM-1", version: 1, is_active: true },
-      { id: "ASM-1#A1", kind: "assumption", assessment_id: "ASM-1", is_active: true },
+      { id: "ASM-1@v1", kind: "assessment", assessment_id: "ASM-1", version: 1, is_active: true, evidence_refs: [{ id: "E1", source_ref: "https://example.com/report#sec1", snapshot_ref: "snapshots/shared-rep.md" }] },
+      { id: "ASM-1#A1", kind: "assumption", assessment_id: "ASM-1", parent_id: "ASM-1@v1", is_active: true },
       { id: "ASM-2@v1", kind: "assessment", assessment_id: "ASM-2", version: 1, is_active: true },
       { id: "ASM-3@v1", kind: "assessment", assessment_id: "ASM-3", version: 1, is_active: true },
       { id: "ASM-4@v1", kind: "assessment", assessment_id: "ASM-4", version: 1, is_active: false },
+      { id: "ASM-5@v1", kind: "assessment", assessment_id: "ASM-5", version: 1, is_active: true },
+      { id: "ASM-6@v1", kind: "assessment", assessment_id: "ASM-6", version: 1, is_active: true },
+      { id: "ASM-7@v1", kind: "assessment", assessment_id: "ASM-7", version: 1, is_active: true },
     ],
     edges: [
       { source: "grp:GTIG", target: "ASM-1@v1", rel: "source_group" },
@@ -1034,22 +1137,45 @@ const workspace = {
       { source: "ASM-1@v1", target: "ASM-1#A1", rel: "has_assumption" },
       { source: "ASM-1@v1", target: "ASM-2@v1", rel: "depends_on" },
       { source: "ASM-1#A1", target: "ASM-2@v1", rel: "depends_on" },
+      { source: "ASM-1#A1", target: "ASM-5@v1", rel: "depends_on" },
       { source: "ASM-2@v1", target: "ASM-3@v1", rel: "supported_by" },
       { source: "ASM-2@v1", target: "ASM-4@v1", rel: "supported_by" },
+      { source: "ASM-3@v1", target: "ASM-6@v1", rel: "challenges" },
+      { source: "ASM-6@v1", target: "ASM-7@v1", rel: "refines" },
     ]
   }
 };
 const b1 = localBlast("ASM-1");
-assert.deepStrictEqual(b1.impacted_ids, ["ASM-2", "ASM-3"]);
+// Finds ASM-5 linked ONLY to ASM-1#A1, and does NOT propagate through `challenges` (ASM-6 -> ASM-7 stays excluded)
+assert.deepStrictEqual(b1.impacted_ids, ["ASM-2", "ASM-3", "ASM-5"]);
 assert.ok(b1.direct["ASM-2"]);
+assert.ok(b1.direct["ASM-5"]);
 assert.ok(b1.transitive["ASM-3"]);
 assert.strictEqual(b1.transitive["ASM-4"], undefined);
+assert.strictEqual(b1.transitive["ASM-6"], undefined);
+assert.strictEqual(b1.transitive["ASM-7"], undefined);
+
+// Direct challenge hit on ASM-3 surfaces ASM-6, and propagates through ASM-6's transitive `refines` edge to ASM-7 (matches compute_blast_radius)
+const b3 = localBlast("ASM-3");
+assert.deepStrictEqual(b3.impacted_ids, ["ASM-6", "ASM-7"]);
+assert.ok(b3.direct["ASM-6"]);
+assert.ok(b3.transitive["ASM-7"]);
+
+// Snapshot ref and base URL matching via evidence_refs
+const bSnap = localBlast("snapshots/shared-rep.md");
+assert.ok(bSnap.direct["ASM-1"]);
+assert.ok(bSnap.transitive["ASM-2"]);
+assert.ok(bSnap.transitive["ASM-5"]);
+
+const bUrl = localBlast("https://example.com/report");
+assert.ok(bUrl.direct["ASM-1"]);
 
 const bGrp = localBlast("grp:GTIG");
-assert.deepStrictEqual(bGrp.impacted_ids, ["ASM-1", "ASM-2", "ASM-3"]);
+assert.deepStrictEqual(bGrp.impacted_ids, ["ASM-1", "ASM-2", "ASM-3", "ASM-5"]);
 assert.ok(bGrp.direct["ASM-1"]);
 assert.ok(bGrp.transitive["ASM-2"]);
 assert.ok(bGrp.transitive["ASM-3"]);
+assert.ok(bGrp.transitive["ASM-5"]);
 assert.strictEqual(bGrp.direct["ASM-4"], undefined);
 assert.strictEqual(bGrp.transitive["ASM-4"], undefined);
 
@@ -1125,6 +1251,12 @@ console.log("JS_OK");
             "Rationale for agreeing *",
             "Competing explanation considered (optional)",
             "pivotal source (decisive in ACH",
+            "EDGE_IMPACT_LABEL",
+            "gShowUnlinked",
+            "gShowAllAssumptions",
+            "gFocusSelected",
+            "graphStandaloneTray",
+            "blastSuggestions",
         ):
             self.assertIn(needle, main_js)
 

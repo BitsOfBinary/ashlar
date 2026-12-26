@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ashlar-cti"
 version = "0.1.0"
-description = "Human-anchored, tool- and agent-agnostic CTI assessment standard, schema, and stdlib-first CLI."
+description = "Open, human-anchored tradecraft harness and reference implementation for AI-assisted CTI assessments."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Ashlar Contributors" }]

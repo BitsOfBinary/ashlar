@@ -1,6 +1,6 @@
 # Tradecraft, Standards, and Analytical Gaps
 
-**Ashlar** builds on established intelligence tradecraft and open data standards rather than reinventing them. It sits *above* Threat Intelligence Platforms (OpenCTI, MISP, Vertex Synapse, etc.) to provide structured analytical reasoning, auditable human-in-the-loop review, and cross-assessment dependency tracking.
+**Ashlar** builds on established intelligence tradecraft and open data standards rather than reinventing them. It serves as an **open, executable tradecraft harness and reference implementation** that complements existing Threat Intelligence Platforms (OpenCTI, MISP, Vertex Synapse, etc.) for solo and small-team AI-assisted analysis—providing structured analytical reasoning, auditable human-in-the-loop review, and cross-assessment dependency tracking.
 
 > For direct links and official specifications, see [REFERENCES.md](../REFERENCES.md).
 
@@ -16,10 +16,12 @@ Each standard and tool below was built to solve a specific slice of intelligence
 | **US ICD 203 & ICD 206** | Analytic tradecraft standards & sourcing discipline | Written guidance rather than machine-checkable schemas or AI review logs | Encoded as machine-checked rules (source grading, `derived_from`, `deception_risk`, assumptions, alternatives) |
 | **NATO AJP-2.1 (Admiralty Code)** | Two-axis source reliability (`A-F`) × credibility (`1-6`) | Source grading only; no hypothesis testing or cross-assessment links | Used directly inside `source_grading` |
 | **Heuer & Pherson SATs & Diamond Model** | Falsification, assumptions, scenarios, and intrusion clustering | Standalone methods without AI-vs-human diffs, snapshots, or archive context budgets | Implemented as composable, machine-checkable `sat_artifacts[]`: `quality-of-info`, `ach` (with deterministic `sensitivity`), `cluster-diamond`, `chronology`, `deception-check` (MOM/POP/MOSES/EVE), `scenario-foresight`, `kac`, `devils-advocacy`, and `indicators-signposts` |
-| **TIPs (OpenCTI, MISP, Synapse) & STIX 2.1 `Opinion`** | Entity/IOC knowledge graphs, pivoting, and threat feeds | Free-text `Opinion`/`Note` overlays; no blind review gates or assumption blast radius | Ashlar sits above TIPs and links to their records via `stix://`, `opencti://`, `misp://`, `synapse://`, `siem://`, and `https://` URIs |
+| **TIPs (OpenCTI, MISP, Synapse) & STIX 2.1 `Opinion`** | Entity/IOC knowledge graphs, pivoting, and threat feeds | Free-text `Opinion`/`Note` overlays; no blind review gates or assumption blast radius | Ashlar complements TIPs and links to their records via `stix://`, `opencti://`, `misp://`, `synapse://`, `siem://`, and `https://` URIs |
 | **W3C PROV & Nanopublications** | Formal lineage (`Entity`, `Activity`, `Agent`) and separating claims from metadata | Domain-agnostic; no CTI SATs, PHIA scales, or blind human review | Supplies Ashlar's `provenance` fields (`model`, `reasoning_effort`, `model_source`, `execution_mode`, `prompt_template_hash`, `skill_chain`, `routing_rationale`) and separates `claim`, `decision_context`, `sat_artifacts[]`, `provenance`, and append-only human review and sign-off (`reviews[]`) |
 
 Together, these pieces let Ashlar provide machine-checkable SAT outputs, separate AI drafts from blind human review and sign-off, preserve hashed local source snapshots (`snapshot_ref` + SHA-256 `content_hash`), track assumption-level impact across assessments, and load context in compact tiers (`L0`/`L1`/`L2`).
+
+> **Scope & empirical limits:** Structured Analytic Techniques such as Heuer's ACH do not automatically debias an LLM or model base rates. Ashlar treats SAT structures as *inspectable audit scaffolds for humans*—so hypothesis framing, circularity, ties, and individual cell scores can be challenged and overridden instead of staying buried inside fluent prose. Likewise, `team_governance`, STIX 2.1 export (`export-stix`), and `outcome_brier` are opt-in/exploratory hooks illustrating how the local-first data model can integrate with external tooling or scale; Ashlar is not a multi-user governance server.
 
 ---
 

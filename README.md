@@ -2,7 +2,7 @@
 
 > **ash·lar** *(noun)*: Finely dressed, squared masonry stone cut to fit together into load-bearing structures rather than piled as rough rubble. In CTI, Ashlar turns raw intelligence fragments and AI prose into uniform, interlocking, human-verified assessment blocks built to support real decisions.
 
-A **local-first, zero-dependency (no server or database), agent-agnostic** working standard for empowering AI agents to perform **full, auditable Cyber Threat Intelligence (CTI) assessments**. It combines an **adaptive Structured Analytic Techniques (SATs) toolkit**, **explicit stops when key evidence is missing**, **neutral snapshot-backed evidence**, and **blind human review and sign-off**, while staying lean enough that agents can reason across dozens of assessments without blowing context windows.
+An **open, local-first, zero-dependency (no server or database), agent-agnostic executable tradecraft harness and reference implementation** for AI-assisted **Cyber Threat Intelligence (CTI) assessments**. Centered on the solo and small-team epistemic loop—**neutral evidence capture**, **adaptive Structured Analytic Techniques (SATs)**, **explicit `collection-gap` halts with `interim_posture`**, **assumption-level `blast-radius` links**, and **human audit**—it stays lean enough that agents can reason across dozens of assessments without blowing context windows.
 
 > **You never write or hand-edit the JSON.** Your AI agent maintains the structured assessment record behind the scenes; you interact through plain chat and rendered Markdown briefs.
 
@@ -21,6 +21,19 @@ Pasting two vendor blogs into a chat window produces readable prose fast, but it
 
 ---
 
+## Before vs. After — And Where the Human Still Steps In
+
+The sharpest proof of a human-anchored workflow isn't a polished zero-warning demo—it's catching real failure modes and showing where analyst judgment still flips the result (full CLI walkthroughs in [worked-example-assessment.md](examples/worked-example-assessment.md#before-vs-after-vanilla-prompting-vs-ashlar--human-overrides)):
+
+- **Circularity catch + human amendment ([`ASM-2026-001` PromptLock v1 → v2](examples/promptlock-circularity-audit-v2.json)):** A vanilla prompt reads ESET's VirusTotal note alongside trade-press and forum reposts as multi-source confirmation of an active ransomware threat. Ashlar v1 tags reposts `derived_from: ["E1"]` (`unique_source_count: 2`, `unlikely`/`low`, sprint stays intact), and when NYU Tandon's `arXiv:2508.20444` clarifies it was a lab prototype, v2 triggers `S2`, records a human `amend` (`remote-chance`/`high`, `outcome: "falsified"`), and preserves the original `ai_judgment`.
+- **Honest halt + operational continuity ([`ASM-2026-004` UNC6040 → UNC6240](examples/unc6040-unc6240-handoff-gap.json)):** A vanilla prompt fluently picks merge or split despite missing operator, wallet, and C2 links. Ashlar halts at `status: "collection-gap"` (`null`/`null`) with concrete gaps `CG1`–`CG3` *and* gives SOC/IR a no-regrets `interim_posture` (OAuth allow-listing, Data Loader limits, bulk-query alerting) right away.
+- **Two-cell human override breaks a tie ([`ASM-2026-002` UNC6201 / GRIMBOLT](examples/unc6201-grimbolt-attribution.json)):** Flipping just two subjective LLM cells from `N` to `I` turns an exact `0–0` tie into a narrow `H2` lead and flags single-vendor dominance (`gtig-mandiant`):
+  ```sh
+  python scripts/cti_assess.py recalc-ach examples/unc6201-grimbolt-attribution.json --override E6:H1=I --override E8:H1=I --reviewer analyst:you --reason "Test vendor-split and missing-infra sensitivity" --dry-run
+  ```
+
+---
+
 ## What It Actually Looks Like
 
 By default, Ashlar presents the **transparent assessment** (verdict, recommended action, and grounded reasoning) so analysts can quickly read and learn from the AI's work—and weigh in where needed. When stakes are high or a call is contested, switch on the **optional strict blind review** (`render --blind` or **Try Blind Review** in `serve`) to hide the AI's conclusion until you form an independent judgment first. Here is a real excerpt from `python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind`:
@@ -30,12 +43,15 @@ By default, Ashlar presents the **transparent assessment** (verdict, recommended
 
 **Status:** `ai-candidate` | **Tier:** `3` | **Claim Type:** `attribution`
 
-> *Strict blind mode: AI probability, confidence, narrative, ACH cell scores/reasoning, pivotal row hints, local KAC statements, non-ACH AI ratings/framings, Devil's Advocacy, directional links, and skill_chain are hidden until reveal.*
+> *Strict blind mode: AI probability, confidence, narrative, ACH cell scores/reasoning, pivotal row hints, local KAC statements, non-ACH AI ratings/framings, Devil's Advocacy, directional links, model provenance, and skill_chain are hidden until reveal.*
+
+**Question:** Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling? · **Scope:** Dell RecoverPoint for VMs / VMware ESXi zero-day espionage attribution · **Timeframe:** 2024-Q2 to 2026-Q1
 
 ## Decision Context (So What?)
 **Decision at Stake:** Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses. | **Differential:** `high`
-- **Decision Path A:** Maintain distinct cluster tracking; share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
-- **Decision Path B:** Consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+- **Consumers:** `detection-engineering`, `incident-response`, `executive-risk`
+- **Decision Path A:** If direct UNC5221 tooling evolution holds: consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+- **Decision Path B:** If distinct PRC-nexus clusters sharing a tooling pipeline hold: maintain separate cluster tracking and share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
   *(Decision path order deterministically randomised in blind view.)*
 
 ## Evidence & Source Grading (Hypothesis-Neutral)
@@ -77,17 +93,17 @@ By default, Ashlar presents the **transparent assessment** (verdict, recommended
 > **WARNING — UNREVIEWED AI DRAFT:** Pending human verification and sign-off. Do not distribute externally or trigger high-impact actions without analyst review.
 
 ## Claim & Grounded Narrative
-> UNC6201 shares PRC-nexus tooling lineage with UNC5221 (direct evolution and shared-quartermaster supply tie), ruling out unrelated opportunistic reuse.
+> UNC6201 represents a direct tooling evolution of UNC5221 (BRICKSTORM) rather than a distinct PRC-nexus cluster sharing a quartermaster pipeline.
 
-Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) and distinct quartermaster-supplied clustering (H2=0) tied, consistent with documented PRC contractor sharing [E9] yet unresolved on single-vendor GTIG reporting.
+Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) tied with distinct quartermaster-supplied clustering (H2=0), consistent with documented PRC contractor sharing [E9] and keeping direct evolution at realistic possibility with low confidence on single-vendor GTIG reporting.
 
 **Scope:** Dell RecoverPoint for VMs / VMware ESXi zero-day espionage attribution · **Timeframe:** 2024-Q2 to 2026-Q1 · **Question:** Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling?
 
 ## Decision Context (So What?)
 **Decision at Stake:** Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses. | **Differential:** `high`
 - **Consumers:** `detection-engineering`, `incident-response`, `executive-risk`
-- **If Leading Holds:** Maintain distinct cluster tracking; share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
-- **If Alternative Holds:** Consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+- **If Leading Holds:** If direct UNC5221 tooling evolution holds: consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+- **If Alternative Holds:** If distinct PRC-nexus clusters sharing a tooling pipeline hold: maintain separate cluster tracking and share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
 
 ## Key Sources & Evidence
 **Unique Independent Sources:** `1` (from `9` evidence items; single-source concentration: review corroboration gaps)
@@ -113,7 +129,7 @@ Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day e
   - Shared tooling or intentional infrastructure segregation across PRC-nexus operators can mimic either distinct clusters or single-cluster evolution.
 
 ## SAT: Key Assumptions Check (KAC)
-- **`ASM-2026-002#A1`** (fragility: `high`, status: `unverified`): Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects shared quartermaster supply across distinct clusters rather than direct single-cluster evolution. — *If wrong:* Breaks the H1/H2 tie cleanly in favor of direct UNC5221 tooling evolution, collapsing separate-cluster tracking and merging historical UNC5221 detections into UNC6201.
+- **`ASM-2026-002#A1`** (fragility: `high`, status: `unverified`): Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects direct single-cluster evolution rather than shared quartermaster supply across distinct clusters. — *If wrong:* Breaks the H1/H2 tie cleanly in favor of distinct quartermaster-supplied clusters, keeping UNC6201 and UNC5221 infrastructure tracking separate rather than consolidating lineage.
 - **`ASM-2026-002#A2`** (fragility: `medium`, status: `unverified`): GTIG/Mandiant's non-publication of shared C2/crypto/registrar pivots reflects genuine cluster separation rather than redaction or operational C2 segregation. — *If wrong:* Eliminates the main qualitative rationale for tracking UNC6201 and UNC5221 as separate operational clusters pending disclosure.
 - **`ASM-2026-002#A3`** (fragility: `medium`, status: `unverified`): BRICKSTORM/GRIMBOLT appliance and ESXi Ghost-NIC/SPA tradecraft represents active, repeatable targeting rather than an isolated one-off. — *If wrong:* Reduces downstream urgency for broad ESXi/appliance Ghost-NIC hunting relative to routine patch backlog.
 
@@ -137,7 +153,7 @@ Ashlar uses **progressive rigor** so a solo Tuesday triage doesn't pay Tier 3 go
 
 1. **Day 1 — Solo / Daily Triage (Tier 1, e.g., [clickfix-lure-triage.json](examples/clickfix-lure-triage.json)):** Ask a plain-language question in chat. Ashlar skips heavy SATs (`quality-of-info` only), checks single-source exposure, and returns a concise triage brief—zero config required.
 2. **Month 2 — Compounding Memory (Tier 2):** Saved assessments build an indexed, searchable local archive (`index.jsonl`) and assumption graph (`blast-radius`) so your AI stops contradicting last month's call and flags downstream work when an old assumption breaks.
-3. **Optional — High-Stakes & Team Governance (Tier 3):** Turn on strict blind review, deterministic ACH matrices, two-reviewer sign-off, Brier outcome calibration, and STIX 2.1 export only when the decision cost justifies it.
+3. **Optional / Exploratory Hooks (Tier 3 & Extensibility):** Strict blind review, deterministic ACH matrices, `team_governance` multi-reviewer rules, `export-stix` (STIX 2.1 export), and `outcome_brier` calibration are opt-in hooks showing how the local-first data model can integrate or scale—not a multi-user governance server. For day-to-day CTI feedback, `process_audit` (override rates, blind vs. transparent divergence, and per-model shifts) is useful immediately even when ground truth arrives late or never.
 
 ---
 
@@ -145,8 +161,11 @@ Ashlar uses **progressive rigor** so a solo Tuesday triage doesn't pay Tier 3 go
 
 Putting LLM prose inside JSON does not magically make an AI smarter—Ashlar is candid about where code helps and where human judgment stays essential:
 
-- **Mechanically enforced by schema & CLI:** deterministic ACH math and tie/close-call checks, zero-weighting of circular (`derived_from`) sources, SHA-256 verification of local source snapshots, hard `collection-gap` halts (probability/confidence stay `null`), strict `--blind` hiding of AI conclusions/scores before review, and append-only chained `audit_hash` review logs.
-- **Still requires human judgment:** initial source grades (`B2`, `primary`, etc.) and ACH cell scores remain marked `UNREVIEWED AI DRAFT` until a human spot-checks the evidence and signs off. In single-chat AI clients without isolated subagents, phase separation is *artefact-locked* (degraded) rather than true attention isolation.
+- **Mechanically enforced by schema & CLI:** deterministic ACH math and tie/close-call checks, zero-weighting of circular (`derived_from`) sources, SHA-256 verification of local source snapshots, hard `collection-gap` halts (probability/confidence stay `null`), strict `--blind` hiding of AI conclusions/scores before review, and append-only chained `audit_hash` review logs (accidental-edit integrity in local files, not multi-user cryptographic tamper-proofing).
+- **Still requires human judgment (and real tradeoffs):**
+  - **SATs are inspectable audit scaffolds, not debiasing magic:** Heuer's ACH and other SATs do not automatically debias an LLM or model base rates. They expose framing, weights, circularity, ties, and cell scores so a human can spot-check and override them (`UNREVIEWED AI DRAFT` until sign-off).
+  - **Throughput vs. independence:** Transparent briefs optimize speed and learning (at the cost of initial anchoring); strict `--blind` review protects independent judgment (at higher cognitive effort). You consciously pick the mode per decision rather than getting both for free.
+  - **Isolation boundaries:** In single-chat AI clients without isolated subagents, phase separation is *artefact-locked* (degraded) rather than isolated context execution—and even isolated runs see source URLs, headlines, and model pretraining, so phase-locking provides *auditability and friction against lazy backfilling*, not true cognitive blindness.
 
 ---
 

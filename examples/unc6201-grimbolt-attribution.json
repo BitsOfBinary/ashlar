@@ -12,8 +12,8 @@
   ],
   "claim": {
     "type": "attribution",
-    "statement": "UNC6201 shares PRC-nexus tooling lineage with UNC5221 (direct evolution and shared-quartermaster supply tie), ruling out unrelated opportunistic reuse.",
-    "narrative": "Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) and distinct quartermaster-supplied clustering (H2=0) tied, consistent with documented PRC contractor sharing [E9] yet unresolved on single-vendor GTIG reporting.",
+    "statement": "UNC6201 represents a direct tooling evolution of UNC5221 (BRICKSTORM) rather than a distinct PRC-nexus cluster sharing a quartermaster pipeline.",
+    "narrative": "Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) tied with distinct quartermaster-supplied clustering (H2=0), consistent with documented PRC contractor sharing [E9] and keeping direct evolution at realistic possibility with low confidence on single-vendor GTIG reporting.",
     "scope": "Dell RecoverPoint for VMs / VMware ESXi zero-day espionage attribution",
     "timeframe": "2024-Q2 to 2026-Q1",
     "question": "Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling?"
@@ -26,8 +26,8 @@
     ],
     "decision_at_stake": "Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses.",
     "decision_differential": "high",
-    "if_leading_holds": "Maintain distinct cluster tracking; share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.",
-    "if_alternative_holds": "Consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint."
+    "if_leading_holds": "If direct UNC5221 tooling evolution holds: consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.",
+    "if_alternative_holds": "If distinct PRC-nexus clusters sharing a tooling pipeline hold: maintain separate cluster tracking and share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps."
   },
   "evidence": [
     {
@@ -347,10 +347,10 @@
       "assumptions": [
         {
           "id": "A1",
-          "statement": "Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects shared quartermaster supply across distinct clusters rather than direct single-cluster evolution.",
+          "statement": "Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects direct single-cluster evolution rather than shared quartermaster supply across distinct clusters.",
           "fragility": "high",
           "status": "unverified",
-          "impact_if_wrong": "Breaks the H1/H2 tie cleanly in favor of direct UNC5221 tooling evolution, collapsing separate-cluster tracking and merging historical UNC5221 detections into UNC6201."
+          "impact_if_wrong": "Breaks the H1/H2 tie cleanly in favor of distinct quartermaster-supplied clusters, keeping UNC6201 and UNC5221 infrastructure tracking separate rather than consolidating lineage."
         },
         {
           "id": "A2",

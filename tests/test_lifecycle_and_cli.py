@@ -1018,6 +1018,230 @@ class TestLifecycleAndCli(unittest.TestCase):
             self.assertEqual(cti_assess.load_record(d / "m2.json")["status"], "needs-review")
             self.assertEqual(cti_assess.load_record(d / "other.json")["status"], "endorsed")
 
+    def test_init_scaffolds_all_tiers_human_custom_fields_and_overwrite_guards(self) -> None:
+        from datetime import datetime, timezone
+
+        utc_year = datetime.now(timezone.utc).year
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            # Non-assessment and malformed sibling JSON files must be ignored by auto-ID scan.
+            (d / "misc.json").write_text('{"hello": "world"}', encoding="utf-8")
+            (d / "bad.json").write_text("{not valid json", encoding="utf-8")
+            (d / "arr.json").write_text("[1, 2, 3]", encoding="utf-8")
+            (d / "other-id.json").write_text(
+                json.dumps({"assessment_id": "ASM-2019-999"}), encoding="utf-8"
+            )
+
+            expected_defaults = {
+                1: ("triage-signal", "low"),
+                2: ("campaign-clustering", "moderate"),
+                3: ("attribution", "high"),
+            }
+
+            seq = 1
+            for tier in (1, 2, 3):
+                for human in (False, True):
+                    out = d / f"tier{tier}-{'human' if human else 'ai'}.json"
+                    argv = ["init", "--out", str(out), "--tier", str(tier)]
+                    if human:
+                        argv.append("--human")
+                    stdout_buf = io.StringIO()
+                    with contextlib.redirect_stdout(stdout_buf):
+                        rc = cti_assess.main(argv)
+                    self.assertEqual(rc, 0, f"init failed for {argv}")
+                    summary = json.loads(stdout_buf.getvalue())
+                    self.assertEqual(summary["path"], str(out))
+                    self.assertEqual(summary["assessment_id"], f"ASM-{utc_year}-{seq:03d}")
+                    self.assertEqual(summary["tier"], tier)
+                    self.assertEqual(summary["status"], "human-authored" if human else "ai-candidate")
+                    self.assertTrue(summary["schema_valid"])
+                    seq += 1
+
+                    rec = cti_assess.load_record(out)
+                    errs, warns = cti_assess.validate_record(rec, out, strict=True)
+                    self.assertEqual(errs, [], f"Tier {tier} human={human} errors: {errs}")
+                    self.assertEqual(warns, [], f"Tier {tier} human={human} warnings: {warns}")
+
+                    exp_claim_type, exp_diff = expected_defaults[tier]
+                    self.assertEqual(rec["claim"]["type"], exp_claim_type)
+                    self.assertEqual(rec["decision_context"]["decision_differential"], exp_diff)
+                    self.assertIsNone(rec["updated_at"])
+                    self.assertIsNone(rec["provenance"]["model"])
+                    self.assertIsNone(rec["provenance"]["reasoning_effort"])
+                    self.assertIsNone(rec["provenance"]["model_source"])
+                    self.assertIsNone(rec["provenance"]["execution_mode"])
+                    if human:
+                        self.assertEqual(rec["provenance"]["author_type"], "human")
+                        self.assertIsNone(rec["judgment"]["ai_judgment"])
+                        self.assertEqual(rec["judgment"]["effective_judgment"]["set_by"], "human-authored")
+                    else:
+                        self.assertEqual(rec["provenance"]["author_type"], "ai")
+                        self.assertIsInstance(rec["judgment"]["ai_judgment"], dict)
+                        self.assertEqual(rec["judgment"]["effective_judgment"]["set_by"], "ai-unreviewed")
+
+                    if tier == 3:
+                        ach = next(a for a in rec["sat_artifacts"] if a["technique"] == "ach")
+                        totals, leading = cti_assess.compute_ach_scores(ach["hypotheses"], ach["evidence_matrix"])
+                        sens = cti_assess.compute_ach_sensitivity(ach["hypotheses"], ach["evidence_matrix"])
+                        self.assertEqual(ach["leading_hypothesis_id"], leading)
+                        self.assertEqual({h["id"]: h["inconsistency_score"] for h in ach["hypotheses"]}, totals)
+                        self.assertEqual(ach["sensitivity"], sens)
+
+            # Auto-ID increments past high sequence number in nested parent dir created on demand.
+            cti_assess.save_json(d / "nested" / "existing.json", {"assessment_id": f"ASM-{utc_year}-014"})
+            nested_out = d / "nested" / "deep" / "next.json"
+            self.assertEqual(cti_assess._next_assessment_id(d / "nested"), f"ASM-{utc_year}-015")
+            res_auto = cti_assess.init_assessment(nested_out, tier=2)
+            self.assertTrue(nested_out.is_file())
+            self.assertEqual(res_auto["assessment_id"], f"ASM-{utc_year}-001")
+
+            # Custom overrides + overwrite refusal (function and CLI) + --force success.
+            custom_out = d / "custom.json"
+            stdout_custom = io.StringIO()
+            with contextlib.redirect_stdout(stdout_custom):
+                rc_custom = cti_assess.main([
+                    "init",
+                    "--out", str(custom_out),
+                    "--tier", "2",
+                    "--id", "ASM-CUSTOM-42",
+                    "--claim-type", "exposure",
+                    "--title", "Edge appliance exposure check",
+                    "--question", "Are exposed edge appliances vulnerable to CVE-2026-0001?",
+                    "--scope", "Internet-facing VPN gateways",
+                    "--timeframe", "2026-Q4",
+                    "--consumers", "vulnerability-management, soc-tier2",
+                ])
+            self.assertEqual(rc_custom, 0)
+            custom_rec = cti_assess.load_record(custom_out)
+            self.assertEqual(custom_rec["assessment_id"], "ASM-CUSTOM-42")
+            self.assertEqual(custom_rec["claim"]["type"], "exposure")
+            self.assertEqual(custom_rec["claim"]["title"], "Edge appliance exposure check")
+            self.assertEqual(
+                custom_rec["claim"]["question"],
+                "Are exposed edge appliances vulnerable to CVE-2026-0001?",
+            )
+            self.assertEqual(custom_rec["claim"]["scope"], "Internet-facing VPN gateways")
+            self.assertEqual(custom_rec["claim"]["timeframe"], "2026-Q4")
+            self.assertEqual(
+                custom_rec["decision_context"]["consumers"],
+                ["vulnerability-management", "soc-tier2"],
+            )
+            c_errs, c_warns = cti_assess.validate_record(custom_rec, custom_out, strict=True)
+            self.assertEqual(c_errs, [])
+            self.assertEqual(c_warns, [])
+
+            with self.assertRaises(FileExistsError):
+                cti_assess.init_assessment(custom_out, tier=1)
+            stderr_dup = io.StringIO()
+            with contextlib.redirect_stderr(stderr_dup):
+                rc_dup = cti_assess.main(["init", "--out", str(custom_out), "--tier", "1"])
+            self.assertEqual(rc_dup, 1)
+            self.assertIn("ERROR:", stderr_dup.getvalue())
+
+            stdout_force = io.StringIO()
+            with contextlib.redirect_stdout(stdout_force):
+                rc_force = cti_assess.main(["init", "--out", str(custom_out), "--tier", "1", "--force"])
+            self.assertEqual(rc_force, 0)
+            self.assertEqual(cti_assess.load_record(custom_out)["tier"], 1)
+
+    def test_validate_tier1_relaxed_hygiene_strict_flag_and_error_first_output(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            p_t1 = d / "t1.json"
+            cti_assess.init_assessment(p_t1, tier=1)
+            t1 = cti_assess.load_record(p_t1)
+            t1["claim"].pop("question", None)
+            t1["decision_context"]["if_leading_holds"] = "If H1 holds, queue a detection rule check."
+            t1["modules_enabled"] = ["structured-reasoning"]
+            t1["sat_artifacts"] = [
+                {
+                    "technique": "indicators-signposts",
+                    "signposts": [
+                        {
+                            "id": "S1",
+                            "observable": "Confirms H1 staging domain reuse on edge logs.",
+                            "direction": "strengthens",
+                            "target_hypothesis_id": None,
+                            "status": "planned",
+                            "owner": None,
+                            "action_if_triggered": "Escalate to detection triage.",
+                        }
+                    ],
+                }
+            ]
+            cti_assess.save_json(p_t1, t1)
+
+            # Default validate relaxes blind-leak, polarity-leak, and omitted claim.question warnings on low-stakes Tier 1.
+            errs, warns = cti_assess.validate_record(t1, p_t1)
+            self.assertEqual(errs, [], errs)
+            self.assertFalse(any("omits claim.question" in w for w in warns), warns)
+            self.assertFalse(any("blind-review leak" in w for w in warns), warns)
+            self.assertFalse(any("polarity leak" in w for w in warns), warns)
+
+            # strict=True and CLI --strict restore all three warnings.
+            s_errs, s_warns = cti_assess.validate_record(t1, p_t1, strict=True)
+            self.assertEqual(s_errs, [], s_errs)
+            self.assertTrue(any("omits claim.question" in w for w in s_warns), s_warns)
+            self.assertTrue(any("blind-review leak" in w for w in s_warns), s_warns)
+            self.assertTrue(any("polarity leak" in w for w in s_warns), s_warns)
+
+            out_def = io.StringIO()
+            err_def = io.StringIO()
+            with contextlib.redirect_stdout(out_def), contextlib.redirect_stderr(err_def):
+                rc_def = cti_assess.main(["validate", str(p_t1)])
+            self.assertEqual(rc_def, 0)
+            self.assertIn("OK:", out_def.getvalue())
+            self.assertEqual(err_def.getvalue(), "")
+
+            err_strict = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_strict):
+                rc_strict = cti_assess.main(["validate", "--strict", str(p_t1)])
+            self.assertEqual(rc_strict, 0)
+            self.assertIn("omits claim.question", err_strict.getvalue())
+            self.assertIn("blind-review leak", err_strict.getvalue())
+            self.assertIn("polarity leak", err_strict.getvalue())
+
+            # Tier 1 with hard error + analytical warning still fails and prints ERROR: before WARN:.
+            t1_bad = copy.deepcopy(t1)
+            t1_bad["claim"]["statement"] = "Adversary likely uses this phishing attachment against cloud admins."
+            t1_bad["claim"]["narrative"] = "Grounded in missing reference [E99]."
+            p_bad = d / "t1-bad.json"
+            cti_assess.save_json(p_bad, t1_bad)
+
+            err_bad = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_bad):
+                rc_bad = cti_assess.main(["validate", str(p_bad)])
+            self.assertEqual(rc_bad, 1)
+            lines = [ln for ln in err_bad.getvalue().splitlines() if ln.strip()]
+            self.assertTrue(any(ln.startswith("ERROR:") and "[E99]" in ln for ln in lines), lines)
+            self.assertTrue(any(ln.startswith("WARN:") and "modal hedging" in ln for ln in lines), lines)
+            first_warn_idx = next(i for i, ln in enumerate(lines) if ln.startswith("WARN:"))
+            last_err_idx = max(i for i, ln in enumerate(lines) if ln.startswith("ERROR:"))
+            self.assertLess(last_err_idx, first_warn_idx, lines)
+
+            # Tier 2 still enforces all three warnings under default validate.
+            t2 = copy.deepcopy(t1)
+            t2["tier"] = 2
+            t2["decision_context"]["decision_differential"] = "moderate"
+            _, t2_warns = cti_assess.validate_record(t2, d / "t2.json")
+            self.assertTrue(any("omits claim.question" in w for w in t2_warns), t2_warns)
+            self.assertTrue(any("blind-review leak" in w for w in t2_warns), t2_warns)
+            self.assertTrue(any("polarity leak" in w for w in t2_warns), t2_warns)
+
+            # Escalated Tier 1 (blind_audit_sample, required_reviewers > 1, external-tlp-*) still enforces them.
+            for tg_patch in (
+                {"blind_audit_sample": True},
+                {"required_reviewers": 2},
+                {"dissemination_clearance": "external-tlp-amber"},
+            ):
+                esc = copy.deepcopy(t1)
+                esc["modules_enabled"] = ["structured-reasoning", "team-governance"]
+                esc["team_governance"] = tg_patch
+                _, esc_warns = cti_assess.validate_record(esc, d / "esc.json")
+                self.assertTrue(any("omits claim.question" in w for w in esc_warns), f"{tg_patch}: {esc_warns}")
+                self.assertTrue(any("blind-review leak" in w for w in esc_warns), f"{tg_patch}: {esc_warns}")
+                self.assertTrue(any("polarity leak" in w for w in esc_warns), f"{tg_patch}: {esc_warns}")
+
 
 if __name__ == "__main__":
     unittest.main()

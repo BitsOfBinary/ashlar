@@ -157,6 +157,16 @@ Ashlar uses **progressive rigor** so a solo Tuesday triage doesn't pay Tier 3 go
 
 ---
 
+## Built to Work Together — Pick Your Entry Point
+
+Ashlar exists because the **combination** matters: agent skills, a deterministic validator, an `L0`/`L1`/`L2` archive, and human audit work together as one loop. Still, you do not have to adopt every piece on day one—enter through whichever slice solves your immediate need:
+
+- **Skills + CLI (lowest friction):** Use `.agents/skills/` + `scripts/cti_assess.py` (`init`, `validate`, `recalc-ach`, `render`) in your coding/chat agent first—ignore the web UI, STIX export, and `team_governance` until you want them.
+- **Visual review workbench:** Run `python scripts/cti_assess.py serve --dir examples --open` to inspect, compare, or blind-review drafts locally.
+- **Schema & interop evaluation:** Inspect `schema/assessment.schema.json`, `examples/`, and `export-stix`.
+
+---
+
 ## What Ashlar Enforces (and What It Doesn't)
 
 Putting LLM prose inside JSON does not magically make an AI smarter—Ashlar is candid about where code helps and where human judgment stays essential:
@@ -202,7 +212,9 @@ python -m unittest discover -s tests -q
 Common commands (use forward slashes across Windows, macOS, and Linux):
 
 ```sh
+python scripts/cti_assess.py init --tier 2 --out assessments/my-assessment.json
 python scripts/cti_assess.py validate examples
+python scripts/cti_assess.py validate assessments/my-assessment.json --strict   # Tier 1 relaxes blind-leak/question warnings unless --strict is passed
 python scripts/cti_assess.py render examples/clickfix-lure-triage.json --blind
 python scripts/cti_assess.py render examples/clickfix-lure-triage.json --consumer
 python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind
@@ -231,7 +243,7 @@ python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json -
 
 </details>
 
-Run `python scripts/cti_assess.py --help` to see all available subcommands (including lifecycle commands `start-review`, `supersede`, `stamp-provenance`, `resolve`, and `recalc-ach`).
+Run `python scripts/cti_assess.py --help` to see all available subcommands (including `init` and lifecycle commands `start-review`, `supersede`, `stamp-provenance`, `resolve`, and `recalc-ach`). On Tier 1 records, `validate` relaxes blind-leak and missing-question warnings unless `--strict` is passed.
 
 ---
 
@@ -255,13 +267,13 @@ flowchart TD
     end
 
     subgraph S3 ["3. Human Review & Audit Log"]
-        REV["Blind Human Review & Sign-Off<br>Append-only decisions (endorse, amend, reject, defer)<br>recording which evidence and assumptions were checked"]
+        REV["Human Review & Sign-Off<br>(Transparent by default; optional --blind)<br>Append-only decisions (endorse, amend, reject, defer)<br>recording which evidence and assumptions were checked"]
         OUT["Audit & Calibration Trail<br>AI-vs-human diff, accuracy tracking, and impact analysis"]
         REV --> OUT
     end
 
     E -->|"neutral facts + snapshots"| CTX
-    DRAFT -->|"blind review brief"| REV
+    DRAFT -->|"brief (or --blind)"| REV
     GAP -.->|"collection tasking"| REV
 ```
 
@@ -270,7 +282,7 @@ flowchart TD
 - **Structured Assessment** is a single JSON record containing decision context, neutral evidence, the AI's draft judgment, only the SATs that fit the question, any unresolved collection gaps, and links to related records or shared assumptions.
 - **Human Review & Audit Log** keeps human decisions in an append-only list alongside what was checked—preserving both the AI's original call and the human's final call for audit and Brier calibration without needing a new database.
 
-Ashlar is an **assessment standard and audit ledger, not an IOC-lookup or enrichment runner**. It sits alongside external collection/enrichment skill packs, MCP servers, and TIPs (OpenCTI, MISP, Vertex Synapse, STIX 2.1, SIEMs) using standard URIs.
+Ashlar is an **executable tradecraft harness and audit ledger, not an IOC-lookup or enrichment runner**. It sits alongside external collection/enrichment skill packs, MCP servers, and TIPs (OpenCTI, MISP, Vertex Synapse, STIX 2.1, SIEMs) using standard URIs.
 
 ---
 

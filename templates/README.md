@@ -5,6 +5,7 @@ Copy-and-fill `.json` templates for Ashlar assessments, plus the optional worksp
 In normal use, the `cti-assess` AI agent generates assessments for you and analysts review them (via `render --blind` and `review`). These tier templates are primarily reference shapes for custom scripts/pipelines emitting Ashlar JSON or occasional manual records.
 
 - **Single format rule:** All Ashlar CLI commands operate exclusively on canonical `.json` files.
+- **CLI scaffolding:** Generate a new starter record from these templates via `python scripts/cti_assess.py init --tier 1|2|3 --out assessments/<slug>.json [--human]`.
 - **Schema reference:** See [docs/schema.md](../docs/schema.md) and [schema/assessment.schema.json](../schema/assessment.schema.json) for allowed enums, character limits, and optional modules (`team-governance`, `interop-stix-prov`).
 
 ---
@@ -22,7 +23,7 @@ In normal use, the `cti-assess` AI agent generates assessments for you and analy
 
 ## Hand-Authoring as a Human
 
-The starter `.json` files default to `status: "ai-candidate"` (an unreviewed AI draft). When authoring an assessment directly as a human, update these 4 fields:
+The starter `.json` files default to `status: "ai-candidate"` (an unreviewed AI draft). Pass `--human` to `python scripts/cti_assess.py init --tier 1|2|3 --out assessments/<slug>.json --human` to pre-fill these fields automatically, or update them manually:
 
 | Field | Value for Human-Authored Record |
 | :--- | :--- |

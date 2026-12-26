@@ -4,7 +4,8 @@
 Stdlib-first Python 3.10+ utility. Uses `jsonschema` when installed,
 with pure-stdlib fallbacks for JSON assessments and core checks.
 
-Subcommands (18):
+Subcommands (19):
+    init             Scaffold a schema-valid Tier 1, 2, or 3 assessment JSON (AI or --human).
     validate         Validate assessments against schema, [E#] grounding, snapshots, and SAT maths.
     recalc-ach       Deterministically compute ACH scores, sensitivity, and log cell overrides.
     snapshot         Save a local L2 source snapshot with normalised SHA-256 content hash.
@@ -2482,6 +2483,7 @@ def _validate_sat_artifacts(
     ach_wp_overrides: dict[Path, list[dict[str, Any]]] | None,
     errors: list[str],
     warnings: list[str],
+    strict_blind_hygiene: bool = True,
 ) -> dict[str, Any]:
     raw_arts = data.get("sat_artifacts")
     arts = raw_arts if isinstance(raw_arts, list) else []
@@ -2619,7 +2621,7 @@ def _validate_sat_artifacts(
                         f"{path}: sat_artifacts[{idx}] (indicators-signposts) signpost[{sp_idx}] target_hypothesis_id '{tgt_hyp}' not found in ACH hypotheses, scenarios, KAC assumptions, or cluster-diamond/chronology/deception-check relationships/IDs."
                     )
                 obs = sp.get("observable")
-                if isinstance(obs, str):
+                if strict_blind_hygiene and isinstance(obs, str):
                     m_pol = SIGNPOST_POLARITY_LEAK_PATTERN.search(obs)
                     if m_pol:
                         warnings.append(
@@ -3015,15 +3017,37 @@ def _validate_reviews(
         )
 
 
+def _is_tier1_low_stakes(data: dict[str, Any]) -> bool:
+    """Return True for Tier 1 records with low/none differential and no governance escalation."""
+    tier_raw = data.get("tier")
+    if not (isinstance(tier_raw, int) and not isinstance(tier_raw, bool) and tier_raw == 1):
+        return False
+    dec_ctx = _as_dict(data.get("decision_context"))
+    if dec_ctx.get("decision_differential") not in {None, "low", "none"}:
+        return False
+    tg = _as_dict(data.get("team_governance"))
+    req_rev = tg.get("required_reviewers")
+    if isinstance(req_rev, int) and not isinstance(req_rev, bool) and req_rev > 1:
+        return False
+    if tg.get("blind_audit_sample") is True:
+        return False
+    clearance = tg.get("dissemination_clearance")
+    if isinstance(clearance, str) and clearance.startswith("external-tlp-"):
+        return False
+    return True
+
+
 def validate_record(
     data: dict[str, Any],
     path: Path,
     schema_path: Path = DEFAULT_SCHEMA_PATH,
     ach_wp_overrides: dict[Path, list[dict[str, Any]]] | None = None,
+    strict: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Validate one assessment record. Returns (errors, warnings)."""
     errors: list[str] = []
     warnings: list[str] = []
+    strict_blind_hygiene = strict or not _is_tier1_low_stakes(data)
 
     if jsonschema is not None and schema_path.is_file():
         schema, validator = _get_compiled_validator(schema_path)
@@ -3100,7 +3124,7 @@ def validate_record(
                     f"{path}: claim.statement contains epistemic hedge '{matched_hedge.group(0)}' — state an affirmative single proposition and place uncertainty in estimative_probability/analytic_confidence."
                 )
 
-    if data.get("status") == "ai-candidate":
+    if strict_blind_hygiene and data.get("status") == "ai-candidate":
         q_text = claim.get("question")
         if not isinstance(q_text, str) or not q_text.strip():
             warnings.append(
@@ -3109,7 +3133,7 @@ def validate_record(
 
     dec_ctx_raw = data.get("decision_context")
     dec_ctx = dec_ctx_raw if isinstance(dec_ctx_raw, dict) else {}
-    if isinstance(dec_ctx_raw, dict):
+    if strict_blind_hygiene and isinstance(dec_ctx_raw, dict):
         for p_field in ("if_leading_holds", "if_alternative_holds"):
             p_val = dec_ctx.get(p_field)
             if not isinstance(p_val, str) or not p_val.strip():
@@ -3210,7 +3234,16 @@ def validate_record(
                     f"{path}: Evidence '{eid}' claims independent_of '{ind_ref}' while sharing source_group '{ev['source_group'].strip()}'."
                 )
 
-    sat_info = _validate_sat_artifacts(data, path, ev_ids, local_circular_ids, ach_wp_overrides, errors, warnings)
+    sat_info = _validate_sat_artifacts(
+        data,
+        path,
+        ev_ids,
+        local_circular_ids,
+        ach_wp_overrides,
+        errors,
+        warnings,
+        strict_blind_hygiene=strict_blind_hygiene,
+    )
 
     valid_resolves = (
         sat_info["artifact_ids"]
@@ -6974,6 +7007,596 @@ def compute_calibration(
     }
 
 
+def _next_assessment_id(directory: Path, year: int | None = None) -> str:
+    utc_year = year if year is not None else datetime.now(timezone.utc).year
+    id_re = re.compile(rf"^ASM-{utc_year}-(\d+)$")
+    max_seq = 0
+    if directory.is_dir():
+        for candidate in directory.glob("*.json"):
+            if not candidate.is_file():
+                continue
+            try:
+                obj = load_json(candidate)
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(obj, dict):
+                continue
+            aid = obj.get("assessment_id")
+            if isinstance(aid, str):
+                m = id_re.fullmatch(aid.strip())
+                if m:
+                    max_seq = max(max_seq, int(m.group(1)))
+    return f"ASM-{utc_year}-{max_seq + 1:03d}"
+
+
+def init_assessment(
+    out_path: Path,
+    tier: int = 2,
+    assessment_id: str | None = None,
+    claim_type: str | None = None,
+    title: str | None = None,
+    question: str | None = None,
+    scope: str | None = None,
+    timeframe: str | None = None,
+    consumers: list[str] | None = None,
+    human: bool = False,
+    force: bool = False,
+    schema_path: Path = DEFAULT_SCHEMA_PATH,
+) -> dict[str, Any]:
+    """Scaffold a schema-valid Tier 1, 2, or 3 assessment JSON record."""
+    if tier not in {1, 2, 3}:
+        raise ValueError(f"Unsupported tier '{tier}'; expected 1, 2, or 3.")
+    if out_path.exists() and not force:
+        raise FileExistsError(
+            f"Output file already exists: {out_path} (use --force to overwrite)."
+        )
+
+    default_claim_types = {
+        1: "triage-signal",
+        2: "campaign-clustering",
+        3: "attribution",
+    }
+    resolved_claim_type = claim_type or default_claim_types[tier]
+    if resolved_claim_type not in VALID_CLAIM_TYPES:
+        raise ValueError(
+            f"Invalid claim_type '{resolved_claim_type}'; expected one of {sorted(VALID_CLAIM_TYPES)}."
+        )
+
+    if assessment_id is not None:
+        resolved_id = assessment_id.strip()
+        if not resolved_id:
+            raise ValueError("assessment_id must be a non-empty string.")
+    else:
+        resolved_id = _next_assessment_id(out_path.parent)
+
+    now_dt = datetime.now(timezone.utc)
+    default_timeframe = f"{now_dt.year}-Q{(now_dt.month - 1) // 3 + 1}"
+    created_at = utc_now_iso()
+    status = "human-authored" if human else "ai-candidate"
+    author_type = "human" if human else "ai"
+    set_by = "human-authored" if human else "ai-unreviewed"
+
+    parsed_consumers = [c.strip() for c in (consumers or []) if c.strip()]
+
+    if tier == 1:
+        resolved_consumers = parsed_consumers or ["detection-engineering"]
+        record: dict[str, Any] = {
+            "schema_version": "0.1.0",
+            "assessment_id": resolved_id,
+            "version": 1,
+            "status": status,
+            "tier": 1,
+            "created_at": created_at,
+            "updated_at": None,
+            "modules_enabled": [],
+            "claim": {
+                "type": resolved_claim_type,
+                "title": title or "Short triage signal title (replace)",
+                "statement": "Example vendor advisory documents a novel phishing attachment targeting cloud identity admins.",
+                "narrative": "Replace with a 1-2 sentence synthesis grounded strictly in [E1].",
+                "scope": scope or "Enterprise cloud identity stack",
+                "timeframe": timeframe or default_timeframe,
+                "question": question or "Does this advisory warrant immediate Detection Engineering triage?",
+            },
+            "decision_context": {
+                "consumers": resolved_consumers,
+                "decision_at_stake": "Whether to open a quick detection triage ticket.",
+                "decision_differential": "low",
+                "if_leading_holds": "Queue a brief rule check during normal triage.",
+                "if_alternative_holds": "Log signal and close without sprint interruption.",
+            },
+            "evidence": [
+                {
+                    "id": "E1",
+                    "source_ref": "https://example.org/advisory",
+                    "observation_kind": "osint-report",
+                    "summary": "Factual, hypothesis-neutral 1-line summary of the source (<= 280 chars).",
+                    "verified_by_human": False,
+                }
+            ],
+            "judgment": {
+                "ai_judgment": None
+                if human
+                else {
+                    "estimative_probability": "realistic-possibility",
+                    "analytic_confidence": "low",
+                    "confidence_rationale": "Single unverified external report; replace with actual rationale.",
+                },
+                "effective_judgment": {
+                    "estimative_probability": "realistic-possibility",
+                    "analytic_confidence": "low",
+                    "confidence_rationale": (
+                        "Human-authored triage assessment; replace with actual rationale."
+                        if human
+                        else "Unreviewed AI judgment pending human triage."
+                    ),
+                    "set_by": set_by,
+                },
+                "ai_signal": {
+                    "salience": None,
+                    "raw_score": None,
+                    "scale_note": "AI triage salience only; not analytic confidence.",
+                },
+                "calibration": {
+                    "outcome": None,
+                    "resolved_at": None,
+                    "resolved_by": None,
+                    "resolution_note": None,
+                },
+            },
+            "provenance": {
+                "author_type": author_type,
+                "agent_id": "ashlar:init:tier1",
+                "model": None,
+                "reasoning_effort": None,
+                "model_source": None,
+                "execution_mode": None,
+                "prompt_or_workflow_ref": None,
+                "prompt_template_hash": None,
+                "skill_chain": [],
+                "routing_rationale": (
+                    "Human-authored Tier 1 triage signal scaffold; skipped heavy SATs."
+                    if human
+                    else "Low decision differential triage signal; skipped heavy SATs."
+                ),
+                "input_refs": [],
+            },
+            "links": [],
+            "reviews": [],
+        }
+    elif tier == 2:
+        resolved_consumers = parsed_consumers or ["detection-engineering", "incident-response"]
+        record = {
+            "schema_version": "0.1.0",
+            "assessment_id": resolved_id,
+            "version": 1,
+            "status": status,
+            "tier": 2,
+            "created_at": created_at,
+            "updated_at": None,
+            "modules_enabled": ["source-grading", "structured-reasoning"],
+            "claim": {
+                "type": resolved_claim_type,
+                "title": title or "Standard Tier 2 assessment title (replace)",
+                "statement": "Observed intrusions share a single loader distribution infrastructure across two sectors.",
+                "narrative": "Primary reporting documents shared loader staging [E1], corroborated by an independent secondary report [E2].",
+                "scope": scope or "Enterprise edge and endpoint estate",
+                "timeframe": timeframe or default_timeframe,
+                "question": question or "Do the observed intrusions represent shared loader infrastructure across two sectors?",
+            },
+            "decision_context": {
+                "consumers": resolved_consumers,
+                "decision_at_stake": "Whether to prioritize consolidated loader hunting rules this sprint.",
+                "decision_differential": "moderate",
+                "if_leading_holds": "Deploy consolidated loader behavioral detections across both sectors.",
+                "if_alternative_holds": "Track incidents separately without reprioritizing sprint backlog.",
+            },
+            "evidence": [
+                {
+                    "id": "E1",
+                    "source_ref": "https://example.org/primary-report",
+                    "observation_kind": "osint-report",
+                    "summary": "Factual, hypothesis-neutral summary of the primary report (<= 280 chars).",
+                    "snapshot_ref": None,
+                    "content_hash": None,
+                    "captured_at": None,
+                    "verified_by_human": False,
+                    "source_grading": {
+                        "simple_grade": "primary",
+                        "independent_of": ["E2"],
+                        "derived_from": [],
+                        "deception_risk": "low",
+                        "notes": "First-hand incident reporting; replace with real grading note.",
+                    },
+                },
+                {
+                    "id": "E2",
+                    "source_ref": "https://example.net/independent-report",
+                    "observation_kind": "osint-report",
+                    "summary": "Factual, hypothesis-neutral summary of the second independent source (<= 280 chars).",
+                    "verified_by_human": False,
+                    "source_grading": {
+                        "simple_grade": "corroborated",
+                        "independent_of": ["E1"],
+                        "derived_from": [],
+                        "deception_risk": "low",
+                        "notes": "Independent telemetry source; replace with real grading note.",
+                    },
+                },
+            ],
+            "judgment": {
+                "ai_judgment": None
+                if human
+                else {
+                    "estimative_probability": "realistic-possibility",
+                    "analytic_confidence": "moderate",
+                    "confidence_rationale": "Two independent OSINT sources align on staging behavior; limited raw IOC overlap.",
+                },
+                "effective_judgment": {
+                    "estimative_probability": "realistic-possibility",
+                    "analytic_confidence": "moderate",
+                    "confidence_rationale": (
+                        "Human-authored Tier 2 assessment; replace with actual rationale."
+                        if human
+                        else "Pending human review."
+                    ),
+                    "set_by": set_by,
+                },
+                "ai_signal": {
+                    "salience": None,
+                    "raw_score": None,
+                    "scale_note": "Machine salience only; not analytic confidence.",
+                },
+                "calibration": {
+                    "outcome": None,
+                    "resolved_at": None,
+                    "resolved_by": None,
+                    "resolution_note": None,
+                },
+            },
+            "provenance": {
+                "author_type": author_type,
+                "agent_id": "ashlar:init:tier2",
+                "model": None,
+                "reasoning_effort": None,
+                "model_source": None,
+                "execution_mode": None,
+                "prompt_or_workflow_ref": None,
+                "prompt_template_hash": None,
+                "skill_chain": ["quality-of-info", "kac", "indicators-signposts"],
+                "routing_rationale": (
+                    "Human-authored Tier 2 moderate-differential scaffold; included QoI, KAC, and signposts."
+                    if human
+                    else "Tier 2 moderate-differential check; ran QoI, KAC, and signposts (skipped full ACH)."
+                ),
+                "input_refs": [],
+            },
+            "sat_artifacts": [
+                {
+                    "technique": "quality-of-info",
+                    "overall_quality": "moderate",
+                    "source_assessments": [
+                        {
+                            "evidence_ref": "E1",
+                            "grade_summary": "primary",
+                            "note": "Direct reporting; verify primary artifacts before high-stakes action.",
+                        },
+                        {
+                            "evidence_ref": "E2",
+                            "grade_summary": "corroborated",
+                            "note": "Independent secondary telemetry corroborates staging behavior; replace with real note.",
+                        },
+                    ],
+                    "corroboration_gaps": [
+                        "No raw PCAP or binary hash comparison published across both incidents."
+                    ],
+                    "circularity_flags": [],
+                    "deception_flags": [],
+                },
+                {
+                    "technique": "kac",
+                    "assumptions": [
+                        {
+                            "id": "A1",
+                            "statement": "Shared staging patterns reflect one operator rather than commodity bulletproof hosting.",
+                            "fragility": "medium",
+                            "status": "unverified",
+                            "impact_if_wrong": "Reduces clustering probability and shifts focus to commodity infrastructure controls.",
+                        }
+                    ],
+                },
+                {
+                    "technique": "indicators-signposts",
+                    "signposts": [
+                        {
+                            "id": "S1",
+                            "observable": "Independent report documents unrelated threat actors using the same staging service.",
+                            "direction": "weakens",
+                            "target_hypothesis_id": None,
+                            "status": "planned",
+                            "owner": None,
+                            "action_if_triggered": "Re-evaluate clustering assumption A1.",
+                        }
+                    ],
+                },
+            ],
+            "collection_gaps": [],
+            "links": [],
+            "reviews": [],
+        }
+    else:
+        resolved_consumers = parsed_consumers or [
+            "detection-engineering",
+            "incident-response",
+            "executive-risk",
+        ]
+        hypotheses: list[dict[str, Any]] = [
+            {
+                "id": "H1",
+                "label": "Shared tooling across distinct cluster",
+                "is_null_or_alternative": False,
+                "inconsistency_score": 0,
+            },
+            {
+                "id": "H2",
+                "label": "Direct Actor X continuation",
+                "is_null_or_alternative": False,
+                "inconsistency_score": 0,
+            },
+            {
+                "id": "H3",
+                "label": "Unrelated opportunistic reuse (Null)",
+                "is_null_or_alternative": True,
+                "inconsistency_score": 0,
+            },
+        ]
+        evidence_matrix: list[dict[str, Any]] = [
+            {
+                "evidence_ref": "E1",
+                "weight": "high",
+                "independence_group": "vendor-1",
+                "scores": {"H1": "C", "H2": "I", "H3": "N"},
+                "ai_reasoning": "Loader deployment aligns with H1; inconsistent with direct Actor X norms.",
+            },
+            {
+                "evidence_ref": "E2",
+                "weight": "medium",
+                "independence_group": "vendor-2",
+                "scores": {"H1": "C", "H2": "I", "H3": "I"},
+                "ai_reasoning": "Shared loader build metadata aligns with H1; separate C2 lineage weakens H2 and H3.",
+            },
+        ]
+        totals, leading_id = compute_ach_scores(hypotheses, evidence_matrix)
+        sensitivity = compute_ach_sensitivity(hypotheses, evidence_matrix)
+        for h in hypotheses:
+            h["inconsistency_score"] = totals[h["id"]]
+
+        record = {
+            "schema_version": "0.1.0",
+            "assessment_id": resolved_id,
+            "version": 1,
+            "status": status,
+            "tier": 3,
+            "created_at": created_at,
+            "updated_at": None,
+            "modules_enabled": ["source-grading", "structured-reasoning"],
+            "claim": {
+                "type": resolved_claim_type,
+                "title": title or "High-stakes Tier 3 ACH assessment title (replace)",
+                "statement": "Cluster Alpha represents a distinct intrusion set reusing a shared loader pipeline.",
+                "narrative": "Primary reporting documents the loader deployment [E1], while an independent report shows different infrastructure lineage [E2].",
+                "scope": scope or "Global enterprise edge appliances",
+                "timeframe": timeframe or default_timeframe,
+                "question": question or "Is Cluster Alpha direct continuation of Actor X, shared-tooling reuse, or an unrelated actor?",
+            },
+            "decision_context": {
+                "consumers": resolved_consumers,
+                "decision_at_stake": "Whether to merge Cluster Alpha into Actor X tracking and escalation playbooks.",
+                "decision_differential": "high",
+                "if_leading_holds": "Maintain separate cluster tracking while sharing loader-level detections.",
+                "if_alternative_holds": "Consolidate tracking under Actor X and retrofit historical hunt packages.",
+            },
+            "evidence": [
+                {
+                    "id": "E1",
+                    "source_ref": "https://example.org/primary-report",
+                    "observation_kind": "osint-report",
+                    "summary": "Primary incident report detailing loader artifacts on compromised appliances.",
+                    "snapshot_ref": None,
+                    "content_hash": None,
+                    "captured_at": None,
+                    "verified_by_human": False,
+                    "source_grading": {
+                        "simple_grade": "primary",
+                        "admiralty_grade": {
+                            "reliability": "B",
+                            "credibility": 2,
+                            "code": "B2",
+                        },
+                        "independent_of": ["E2"],
+                        "derived_from": [],
+                        "deception_risk": "low",
+                        "notes": "Direct incident telemetry from vendor IR team.",
+                    },
+                },
+                {
+                    "id": "E2",
+                    "source_ref": "https://example.net/second-independent-report",
+                    "observation_kind": "osint-report",
+                    "summary": "Second independent report observing separate C2 lineage and victimology, with loader build metadata matching the shared pipeline.",
+                    "verified_by_human": False,
+                    "source_grading": {
+                        "simple_grade": "corroborated",
+                        "admiralty_grade": {
+                            "reliability": "B",
+                            "credibility": 3,
+                            "code": "B3",
+                        },
+                        "independent_of": ["E1"],
+                        "derived_from": [],
+                        "deception_risk": "low",
+                        "notes": "Independent second-vendor observation.",
+                    },
+                },
+            ],
+            "judgment": {
+                "ai_judgment": None
+                if human
+                else {
+                    "estimative_probability": "realistic-possibility",
+                    "analytic_confidence": "low",
+                    "confidence_rationale": "ACH shows a close call across limited evidence; run recalc-ach after populating real rows.",
+                },
+                "effective_judgment": {
+                    "estimative_probability": "realistic-possibility",
+                    "analytic_confidence": "low",
+                    "confidence_rationale": (
+                        "Human-authored Tier 3 ACH scaffold; replace with actual rationale after populating real rows."
+                        if human
+                        else "Pending human audit."
+                    ),
+                    "set_by": set_by,
+                },
+                "ai_signal": {
+                    "salience": None,
+                    "raw_score": None,
+                    "scale_note": "Machine score only; not analytic confidence.",
+                },
+                "calibration": {
+                    "outcome": None,
+                    "resolved_at": None,
+                    "resolved_by": None,
+                    "resolution_note": None,
+                },
+            },
+            "provenance": {
+                "author_type": author_type,
+                "agent_id": "ashlar:init:tier3",
+                "model": None,
+                "reasoning_effort": None,
+                "model_source": None,
+                "execution_mode": None,
+                "prompt_or_workflow_ref": None,
+                "prompt_template_hash": None,
+                "skill_chain": [
+                    "quality-of-info",
+                    "ach",
+                    "kac",
+                    "devils-advocacy",
+                    "indicators-signposts",
+                ],
+                "routing_rationale": (
+                    "Human-authored Tier 3 high-differential ACH scaffold; replace placeholder matrix with real rows."
+                    if human
+                    else "Tier 3 high-differential attribution with mutually exclusive hypotheses; selected full ACH suite."
+                ),
+                "input_refs": [],
+            },
+            "sat_artifacts": [
+                {
+                    "technique": "quality-of-info",
+                    "overall_quality": "moderate",
+                    "source_assessments": [
+                        {
+                            "evidence_ref": "E1",
+                            "grade_summary": "primary (B2)",
+                            "note": "Direct vendor IR telemetry detailing loader artifacts; verify primary hashes before escalation.",
+                        },
+                        {
+                            "evidence_ref": "E2",
+                            "grade_summary": "corroborated (B3)",
+                            "note": "Independent second-vendor observation of separate C2 lineage and matching build metadata.",
+                        },
+                    ],
+                    "corroboration_gaps": [
+                        "No shared C2 certificates or registrar records published."
+                    ],
+                    "circularity_flags": [],
+                    "deception_flags": [],
+                },
+                {
+                    "technique": "ach",
+                    "leading_hypothesis_id": leading_id,
+                    "diagnostic_summary": "Placeholder template matrix; replace rows and run cti_assess.py recalc-ach <file>.",
+                    "hypotheses": hypotheses,
+                    "sensitivity": sensitivity,
+                    "evidence_matrix": evidence_matrix,
+                },
+                {
+                    "technique": "kac",
+                    "assumptions": [
+                        {
+                            "id": "A1",
+                            "statement": "Loader binaries cannot be cheaply obtained outside a shared quartermaster pipeline.",
+                            "fragility": "high",
+                            "status": "unverified",
+                            "impact_if_wrong": "Strengthens H3 (unrelated opportunistic reuse).",
+                        }
+                    ],
+                },
+                {
+                    "technique": "devils-advocacy",
+                    "target_hypothesis_id": leading_id,
+                    "counter_narrative": "Actor X could deliberately segregate C2 infrastructure while continuing identical operations.",
+                    "key_weaknesses": [
+                        "Limited public visibility into C2 registration patterns."
+                    ],
+                    "flip_condition": "Independent telemetry links Cluster Alpha C2 directly to Actor X infrastructure.",
+                },
+                {
+                    "technique": "indicators-signposts",
+                    "signposts": [
+                        {
+                            "id": "S1",
+                            "observable": "Second independent victim set exhibits matching TLS fingerprints and registrar accounts.",
+                            "direction": "invalidates",
+                            "target_hypothesis_id": leading_id,
+                            "status": "planned",
+                            "owner": None,
+                            "action_if_triggered": "Re-open merge decision between Cluster Alpha and Actor X.",
+                        }
+                    ],
+                },
+            ],
+            "collection_gaps": [],
+            "links": [],
+            "reviews": [],
+        }
+
+    errs, _ = validate_record(record, out_path, schema_path=schema_path, strict=True)
+    if errs:
+        raise RuntimeError(f"Generated scaffold failed validation: {'; '.join(errs)}")
+
+    save_json(out_path, record)
+    return {
+        "path": str(out_path),
+        "assessment_id": record["assessment_id"],
+        "tier": record["tier"],
+        "status": record["status"],
+        "schema_valid": True,
+    }
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    consumers = _split_csv_list(args.consumers) if args.consumers is not None else None
+    summary = init_assessment(
+        out_path=Path(args.out),
+        tier=args.tier,
+        assessment_id=args.id,
+        claim_type=args.claim_type,
+        title=args.title,
+        question=args.question,
+        scope=args.scope,
+        timeframe=args.timeframe,
+        consumers=consumers,
+        human=args.human,
+        force=args.force,
+        schema_path=Path(args.schema),
+    )
+    _write_stdout_text(json.dumps(summary, indent=2) + "\n")
+    return 0
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     target = Path(args.path)
     files = discover_assessment_files(target)
@@ -6983,11 +7606,11 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     total_errors = 0
     for p in files:
         data = load_record(p)
-        errs, warns = validate_record(data, p, Path(args.schema))
-        for w in warns:
-            print(f"WARN: {w}", file=sys.stderr)
+        errs, warns = validate_record(data, p, Path(args.schema), strict=args.strict)
         for e in errs:
             print(f"ERROR: {e}", file=sys.stderr)
+        for w in warns:
+            print(f"WARN: {w}", file=sys.stderr)
         if not errs:
             _write_stdout_text(f"OK: {p}\n")
         total_errors += len(errs)
@@ -7782,9 +8405,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--debug", action="store_true", help="Print full tracebacks on unexpected operational errors.")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_init = sub.add_parser("init", help="Scaffold a schema-valid Tier 1, 2, or 3 assessment JSON record.")
+    p_init.add_argument("--out", required=True, help="Destination assessment JSON path (creates parent directories).")
+    p_init.add_argument("--tier", type=int, choices=[1, 2, 3], default=2, help="Assessment rigor tier (default: 2).")
+    p_init.add_argument("--id", help="Explicit assessment_id (defaults to next ASM-<UTC-YEAR>-<NNN> in destination directory).")
+    p_init.add_argument("--claim-type", choices=sorted(VALID_CLAIM_TYPES), help="Override default claim.type for the tier.")
+    p_init.add_argument("--title", help="Override claim.title.")
+    p_init.add_argument("--question", help="Override claim.question.")
+    p_init.add_argument("--scope", help="Override claim.scope.")
+    p_init.add_argument("--timeframe", help="Override claim.timeframe.")
+    p_init.add_argument("--consumers", help="Comma-separated decision_context.consumers list (e.g. 'detection-engineering,incident-response').")
+    p_init.add_argument("--human", action="store_true", help="Create a human-authored scaffold (status='human-authored', ai_judgment=null).")
+    p_init.add_argument("--force", action="store_true", help="Allow overwriting an existing output file.")
+    p_init.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_init.set_defaults(func=_cmd_init)
+
     p_val = sub.add_parser("validate", help="Validate assessment JSON(s) against schema and invariants.")
     p_val.add_argument("path", help="Assessment file or directory.")
     p_val.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_val.add_argument("--strict", action="store_true", help="Enforce strict blind-review and Tier 2/3 prose hygiene warnings on Tier 1 records too.")
     p_val.set_defaults(func=_cmd_validate)
 
     p_ach = sub.add_parser("recalc-ach", help="Recalculate ACH scores, sensitivity, and optionally override cells.")

@@ -25,6 +25,18 @@ import cti_assess  # noqa: E402
 
 
 class TestLifecycleAndCli(unittest.TestCase):
+    def assertNoDomainWarnings(self, warns: list[str], msg: object = None) -> None:
+        filtered = (
+            warns
+            if cti_assess.jsonschema is not None
+            else [
+                w
+                for w in warns
+                if "jsonschema is not installed; running partial stdlib fallback validation." not in w
+            ]
+        )
+        self.assertEqual(filtered, [], msg if msg is not None else filtered)
+
     def test_blast_radius_versioned_supersedes_source_ref_and_tlp_downgrade(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -1060,7 +1072,7 @@ class TestLifecycleAndCli(unittest.TestCase):
                     rec = cti_assess.load_record(out)
                     errs, warns = cti_assess.validate_record(rec, out, strict=True)
                     self.assertEqual(errs, [], f"Tier {tier} human={human} errors: {errs}")
-                    self.assertEqual(warns, [], f"Tier {tier} human={human} warnings: {warns}")
+                    self.assertNoDomainWarnings(warns, f"Tier {tier} human={human} warnings: {warns}")
 
                     exp_claim_type, exp_diff = expected_defaults[tier]
                     self.assertEqual(rec["claim"]["type"], exp_claim_type)
@@ -1128,7 +1140,7 @@ class TestLifecycleAndCli(unittest.TestCase):
             )
             c_errs, c_warns = cti_assess.validate_record(custom_rec, custom_out, strict=True)
             self.assertEqual(c_errs, [])
-            self.assertEqual(c_warns, [])
+            self.assertNoDomainWarnings(c_warns)
 
             with self.assertRaises(FileExistsError):
                 cti_assess.init_assessment(custom_out, tier=1)
@@ -1191,7 +1203,8 @@ class TestLifecycleAndCli(unittest.TestCase):
                 rc_def = cti_assess.main(["validate", str(p_t1)])
             self.assertEqual(rc_def, 0)
             self.assertIn("OK:", out_def.getvalue())
-            self.assertEqual(err_def.getvalue(), "")
+            err_def_lines = [ln for ln in err_def.getvalue().splitlines() if ln.strip()]
+            self.assertNoDomainWarnings(err_def_lines, err_def.getvalue())
 
             err_strict = io.StringIO()
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err_strict):
@@ -1252,7 +1265,7 @@ class TestLifecycleAndCli(unittest.TestCase):
             self.assertEqual(t3["claim"].get("tested_hypothesis_ids"), [ach["leading_hypothesis_id"]])
             errs, warns = cti_assess.validate_record(t3, p_t3, strict=True)
             self.assertEqual(errs, [], errs)
-            self.assertEqual(warns, [], warns)
+            self.assertNoDomainWarnings(warns, warns)
 
             # Valid single and disjunctive IDs pass with 0 errors.
             single = copy.deepcopy(t3)

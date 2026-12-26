@@ -4,17 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +33,9 @@ jobs:
           - os: ubuntu-latest
             python-version: "3.12"
             deps: full
+          - os: ubuntu-latest
+            python-version: "3.13"
+            deps: full
           - os: windows-latest
             python-version: "3.12"
             deps: stdlib
@@ -38,8 +43,8 @@ jobs:
             python-version: "3.12"
             deps: full
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: ${{ matrix.deps == 'full' && 'pip' || '' }}
@@ -52,13 +57,23 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Validate examples
-        run: python scripts/cti_assess.py validate examples
+        run: python scripts/cti_assess.py validate --strict examples
       - name: Validate test fixtures
-        run: python scripts/cti_assess.py validate tests/fixtures
+        run: python scripts/cti_assess.py validate --strict tests/fixtures
       - name: Validate templates
-        run: python scripts/cti_assess.py validate templates
+        run: python scripts/cti_assess.py validate --strict templates
       - name: Verify examples index is in sync
-        run: python -c "import json, pathlib, sys; sys.path.insert(0, 'scripts'); import cti_assess; ex = pathlib.Path('examples'); idx = [json.loads(l) for l in (ex / 'index.jsonl').read_text(encoding='utf-8').splitlines() if l.strip()]; fresh = [cti_assess.build_l0_entry(cti_assess.load_record(p), p, ex) for p in cti_assess.discover_assessment_files(ex)]; sys.exit(0 if idx == fresh else 1)"
+        shell: python
+        run: |
+          import json, pathlib, sys
+          sys.path.insert(0, "scripts")
+          import cti_assess
+          ex = pathlib.Path("examples")
+          idx = [json.loads(l) for l in (ex / "index.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+          fresh = [cti_assess.build_l0_entry(cti_assess.load_record(p), p, ex) for p in cti_assess.discover_assessment_files(ex)]
+          if idx != fresh:
+              sys.stderr.write("examples/index.jsonl is out of sync; run `python scripts/cti_assess.py index --dir examples`.\n")
+              sys.exit(1)
       - name: Smoke-test non-editable wheel install and cti-assess entrypoint
         if: matrix.deps == 'full'
         shell: python
@@ -67,13 +82,17 @@ jobs:
           repo = pathlib.Path.cwd()
           with tempfile.TemporaryDirectory() as td:
               subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-deps", "--force-reinstall", str(repo)])
-              subprocess.check_call(["cti-assess", "validate", str(repo / "examples")], cwd=td)
+              subprocess.check_call(["cti-assess", "validate", "--strict", str(repo / "examples")], cwd=td)
+              out_html = pathlib.Path(td) / "workbench.html"
+              subprocess.check_call(["cti-assess", "export-html", str(repo / "examples"), "--output", str(out_html)], cwd=td)
+              assert out_html.is_file() and out_html.stat().st_size > 0
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: "pip"

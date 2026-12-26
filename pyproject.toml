@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "ashlar-cti"
 version = "0.1.0"
 description = "Open, human-anchored tradecraft harness and reference implementation for AI-assisted CTI assessments."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT-0"
+license-files = ["LICENSE"]
 authors = [{ name = "Ashlar Contributors" }]
 keywords = [
   "cti",
@@ -21,7 +22,6 @@ keywords = [
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Information Technology",
-  "License :: OSI Approved :: MIT No Attribution License (MIT-0)",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",

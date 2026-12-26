@@ -461,6 +461,12 @@
         },
         "question": {
           "type": ["string", "null"]
+        },
+        "tested_hypothesis_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true,
+          "description": "Optional ACH hypothesis IDs (e.g., ['H1'] or disjunctive ['H1', 'H2']) or scenario IDs (['SC1']) asserted by claim.statement so estimative_probability, decision paths, and Brier confirmation map unambiguously."
         }
       }
     },
@@ -628,6 +634,15 @@
             "human-reporting",
             "baseline-context"
           ]
+        },
+        "evidence_nature": {
+          "type": ["string", "null"],
+          "enum": ["observable", "assertion", null],
+          "description": "Optional epistemic layer: 'observable' for a directly observed technical/behavioral fact or artifact, or 'assertion' for a third-party analytical judgment, label, or cluster boundary."
+        },
+        "first_party": {
+          "type": "boolean",
+          "description": "True when this evidence item comes from authoritative first-party internal telemetry, IR forensics, or artifacts rather than external reporting."
         },
         "excerpt": {
           "type": ["string", "null"],

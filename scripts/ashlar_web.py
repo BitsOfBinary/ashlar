@@ -350,6 +350,7 @@ def build_ui_assessment_payload(
             claim_obj.pop("statement", None)
             claim_obj.pop("narrative", None)
             claim_obj.pop("title", None)
+            claim_obj.pop("tested_hypothesis_ids", None)
 
         rec["judgment"] = {
             "ai_judgment": None,

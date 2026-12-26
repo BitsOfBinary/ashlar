@@ -43,6 +43,7 @@ Produces a standardised, context-lean `ach` object for `sat_artifacts[]` (with c
    - **Single-pivotal-row fragility:** Even when `close_call: false`, if `pivotal_evidence_refs` contains only 1 row, treat the lead as fragile and consider `devils-advocacy` / targeted signposts.
    - **3-way hypothesis pair nuance:** `score_margin` compares leader vs. runner-up only—e.g., `H1` may be strongly falsified while `H2` and `H3` remain effectively tied. Note that secondary proximity in `diagnostic_summary`.
    - **Base-rate neglect:** ACH scores inconsistency only and does not encode prior probabilities—equal scores (e.g., `0–0`) do not imply equal prior odds. Treat ACH as a guiding scaffold (especially effective at ruling out weak cases) and weigh base rates explicitly in synthesis/KAC.
+   - **Tested-hypothesis mapping (`claim.tested_hypothesis_ids`):** Set `["H1"]` when testing a single hypothesis or `["H1", "H2"]` when testing a disjunctive union ruling out `H3`, so scalar PHIA probability aligns cleanly with the tested proposition.
 6. **Cap reasoning per row (`<= 220` chars)** and **offload > 8 rows** to `workpapers/<assessment_id>.ach.json` via `workpaper_ref`. Because `ai_reasoning` is visible in `--light-blind`, keep it strictly row-scoped (no overall conclusions or score totals).
 7. **Check for a Collection-Gap Halt:** If `sensitivity.close_call` is `true` and a concrete missing query could separate the leader from the runner-up, recommend halting at `status: "collection-gap"` rather than forcing a judgement.
 

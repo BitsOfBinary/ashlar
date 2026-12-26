@@ -95,6 +95,8 @@ By default, Ashlar presents the **transparent assessment** (verdict, recommended
 ## Claim & Grounded Narrative
 > UNC6201 represents a direct tooling evolution of UNC5221 (BRICKSTORM) rather than a distinct PRC-nexus cluster sharing a quartermaster pipeline.
 
+**Tests Hypotheses:** Direct UNC5221 Tooling Evolution
+
 Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day exploitation on Dell RecoverPoint since mid-2024 [E3], deploying SLAYSTYLE, BRICKSTORM, and native-AOT C# GRIMBOLT [E1, E5, E7] with ESXi Ghost NICs and iptables SPA [E4]. These capabilities closely echo UNC5221's long-dwell BRICKSTORM hypervisor espionage baseline [E2], falsifying unrelated opportunistic reuse (H3=15). Scoring GTIG's provisional cluster split [E6] and omitted infrastructure links [E8] as non-diagnostic leaves direct evolution (H1=0) tied with distinct quartermaster-supplied clustering (H2=0), consistent with documented PRC contractor sharing [E9] and keeping direct evolution at realistic possibility with low confidence on single-vendor GTIG reporting.
 
 **Scope:** Dell RecoverPoint for VMs / VMware ESXi zero-day espionage attribution · **Timeframe:** 2024-Q2 to 2026-Q1 · **Question:** Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling?
@@ -115,7 +117,7 @@ Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day e
 | `E3` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cve-2026-22769) | primary · B2 | UNC6201 actively exploited CVE-2026-22769 (CVSS 10.0 hardcoded-credential flaw in Dell RecoverPoint for VMs) as a zero-day since at least mid-2024 for root appliance access. |
 | `E4` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#ghost-nics) | primary · B2 | UNC6201 pivoted stealthily into VMware ESXi via unauthorized hidden virtual network interfaces ('Ghost NICs') and iptables Single Packet Authorization (SPA). |
 | `E5` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#malware-families) | primary · B2 | UNC6201 intrusions deployed SLAYSTYLE alongside BRICKSTORM and GRIMBOLT on targeted backup/disaster-recovery appliances. |
-| `E6` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cluster-overlap) | primary · B2 | GTIG/Mandiant explicitly cited 'notable overlaps' in tradecraft, tooling, and operational focus with UNC5221 while maintaining UNC6201 as a distinct cluster. |
+| `E6` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#cluster-overlap) | primary · B2 · assertion | GTIG/Mandiant explicitly cited 'notable overlaps' in tradecraft, tooling, and operational focus with UNC5221 while maintaining UNC6201 as a distinct cluster. |
 | `E7` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#grimbolt-aot) | primary · B2 | Tooling shifted from Go-based BRICKSTORM to C# native Ahead-of-Time (AOT) compiled GRIMBOLT, suited for resource-constrained appliances and complicating static analysis. |
 | `E8` | [GTIG](https://cloud.google.com/blog/topics/threat-intelligence/unc6201-exploiting-dell-recoverpoint-zero-day#infrastructure-caveat) | primary · B2 | Public reporting discloses zero shared C2 infrastructure, cryptographic keys, or registrar records directly tying UNC6201 operations to historical UNC5221 infrastructure. |
 | `E9` | [www.justice.gov](https://www.justice.gov/opa/pr/justice-department-charges-12-chinese-contract-hackers-and-law-enforcement-officers-global) | corroborated · B2 | U.S. DOJ indictments of Chinese contract hackers document PRC private contractors and enablers supplying shared tooling and operational support across distinct state-aligned clusters. |
@@ -223,6 +225,7 @@ python scripts/cti_assess.py review examples/unc6201-grimbolt-attribution.json -
 python scripts/cti_assess.py snapshot path/to/raw.md --out assessments/snapshots/ASM-2026-010-E1.md --relative-to assessments
 python scripts/cti_assess.py index --dir examples --stats
 python scripts/cti_assess.py query --dir examples --fragile-only --active-only --format table
+python scripts/cti_assess.py query --dir examples --active-only --open-signposts --format table
 python scripts/cti_assess.py query --dir assessments --requirement PIR-03 --format table
 python scripts/cti_assess.py query --dir assessments --source <domain-or-grp:name> --format table
 python scripts/cti_assess.py project examples/unc6201-grimbolt-attribution.json --level l2 --neutral

@@ -52,7 +52,7 @@ Read [`.agents/skills/cti-assess/modes.md`](modes.md) before executing Fan-Out, 
 
 ### Phase 1 — Hypothesis-Neutral Evidence, Snapshots & QoI
 
-- Extract factual `evidence[]` with `observation_kind` and default `source_ref` to `https://...`, repo-relative `inputs/<file>#section` (avoid local home-dir `file:///` paths), or `internal://assessments/<ASM-ID>`. Set `source_group` for shared publishers/feeds, optional `tlp` (honoured in corroboration checks and `dissemination_clearance`), and keep `created_at`/`updated_at >= captured_at`.
+- Extract factual `evidence[]` with `observation_kind` and default `source_ref` to `https://...`, repo-relative `inputs/<file>#section` (avoid local home-dir `file:///` paths), or `internal://assessments/<ASM-ID>`. Set `source_group` for shared publishers/feeds, optional `tlp` (honoured in corroboration checks and `dissemination_clearance`), and keep `created_at`/`updated_at >= captured_at`. Optionally tag `evidence_nature` (`"observable"` vs. `"assertion"` to separate raw technical facts from vendor analytical claims) and `first_party: true` (for internal EDR/SIEM/IR telemetry/artifacts).
 - **No polarity in Phase 1:** Never assign `supports`/`contradicts` before hypotheses exist.
 - **Local snapshots:** Capture raw local sources preserving extension via `python scripts/cti_assess.py snapshot <src> --out <working_dir>/snapshots/<id>.<ext> --relative-to <working_dir>` (or `--out-dir`). Record returned `snapshot_ref`, `content_hash`, and `captured_at`. Use source-keyed names (`snapshots/src-<YYYY-MM>-<topic>-<publisher>.<ext>`) when shared across sibling assessments.
 - **QoI first:** Run `cti-sat-quality-of-info` here whenever evidence includes OSINT, vendor blogs, news digests, forum chatter, or circularity risk.
@@ -95,6 +95,7 @@ Read [`.agents/skills/cti-assess/modes.md`](modes.md) before executing Fan-Out, 
 
 - After Phase 2 locks (and `recalc-ach` runs if ACH used), write:
   - **Affirmative, modal/hedge-free `claim.statement`** (avoid `likely`, `unlikely`, `probably`, `possibly`, `may/might be`, `almost certain`, `uncertain`, `not conclusively`, `insufficient evidence to` so Brier scoring maps `confirmed` unambiguously to `y = 1`).
+  - Optional **`claim.tested_hypothesis_ids`** (e.g., `["H1"]` or disjunctive `["H1", "H2"]`) when `ach` or `scenario-foresight` runs, so scalar PHIA probability, decision paths, and Brier confirmation map unambiguously.
   - `[E#]`-grounded `claim.narrative`.
   - `judgment.ai_judgment` respecting ACH `close_call`, `single_group_dominant`, low-weight-only pivotal calls, and `deception-check` likelihood. **Single-source concentration:** when `unique_source_count <= 1`, default `analytic_confidence` to `low` (or justify `moderate` with `quality-of-info.corroboration_gaps`).
   - On `ai-candidate`, mirror `ai_judgment` into `effective_judgment` with `set_by: "ai-unreviewed"`.
@@ -115,7 +116,7 @@ Read [`.agents/skills/cti-assess/modes.md`](modes.md) before executing Fan-Out, 
 | STIX 2.1 export | `export-stix <file> [--output <bundle.json>]` |
 | Local workbench UI | `serve --dir <working_dir> [--open]` |
 | Offline HTML snapshot | `export-html <working_dir> --output <out.html> [--include-snapshots]` |
-| Query archive (`L0`) | `query --dir <working_dir> [--text ...] [--requirement <PIR>] [--source <substr\|grp:...>] [--fragile-only] [--active-only]` |
+| Query archive (`L0`) | `query --dir <working_dir> [--text ...] [--requirement <PIR>] [--source <substr\|grp:...>] [--fragile-only] [--active-only] [--open-signposts]` |
 | Rubric eval & orphan check | `eval <working_dir>` |
 
 ## Harness-Agnostic Context Isolation

@@ -206,6 +206,7 @@ VALID_OBSERVATION_KINDS = {
     "human-reporting",
     "baseline-context",
 }
+VALID_EVIDENCE_NATURES = {"observable", "assertion"}
 VALID_SIMPLE_GRADES = {"primary", "corroborated", "unverified"}
 VALID_DECEPTION_RISKS = {"low", "medium", "high", "unknown"}
 VALID_ADMIRALTY_RELIABILITY = {"A", "B", "C", "D", "E", "F"}
@@ -886,6 +887,18 @@ def _expand_verification_shortcuts(
         else:
             expanded_a.append(tok)
     return _dedup_preserve_order(expanded_ev), _dedup_preserve_order(expanded_a)
+
+
+def _is_first_party_evidence(ev: dict[str, Any]) -> bool:
+    """Return True when evidence originates from authoritative first-party telemetry or artifacts."""
+    if ev.get("observation_kind") == "baseline-context":
+        return False
+    sref = str(ev.get("source_ref") or "").strip().lower()
+    if sref.startswith("internal://assessments/"):
+        return False
+    if ev.get("first_party") is True:
+        return True
+    return ev.get("observation_kind") in {"telemetry", "artifact"} and sref.startswith("siem://")
 
 
 def compute_unique_source_count(data: dict[str, Any]) -> int:
@@ -1644,7 +1657,7 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
     if "claim" in data and not isinstance(claim, dict):
         errors.append(f"{path}: [claim] must be an object.")
     elif isinstance(claim, dict):
-        _stdlib_check_keys(claim, {"type", "title", "statement", "narrative", "scope", "timeframe", "question"}, "claim", path, errors)
+        _stdlib_check_keys(claim, {"type", "title", "statement", "narrative", "scope", "timeframe", "question", "tested_hypothesis_ids"}, "claim", path, errors)
         _stdlib_check_str(claim, "type", "claim", path, errors, required=True, enum=VALID_CLAIM_TYPES)
         _stdlib_check_str(claim, "title", "claim", path, errors, nullable=True, max_len=100)
         _stdlib_check_str(claim, "statement", "claim", path, errors, required=True, min_len=1, max_len=280)
@@ -1652,6 +1665,7 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
         _stdlib_check_str(claim, "scope", "claim", path, errors, nullable=True)
         _stdlib_check_str(claim, "timeframe", "claim", path, errors, nullable=True)
         _stdlib_check_str(claim, "question", "claim", path, errors, nullable=True)
+        _stdlib_check_str_list(claim, "tested_hypothesis_ids", "claim", path, errors, min_len=1, unique=True)
 
     if "decision_context" in data:
         dec_ctx = data["decision_context"]
@@ -1683,7 +1697,7 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
                 continue
             _stdlib_check_keys(
                 ev,
-                {"id", "source_ref", "summary", "observation_kind", "excerpt", "snapshot_ref", "content_hash", "captured_at", "workpaper_ref", "verified_by_human", "source_group", "tlp", "source_grading"},
+                {"id", "source_ref", "summary", "observation_kind", "evidence_nature", "first_party", "excerpt", "snapshot_ref", "content_hash", "captured_at", "workpaper_ref", "verified_by_human", "source_group", "tlp", "source_grading"},
                 eloc, path, errors,
             )
             _stdlib_check_str(ev, "id", eloc, path, errors, required=True, min_len=1)
@@ -1691,6 +1705,9 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
             _stdlib_check_str(ev, "summary", eloc, path, errors, required=True, min_len=1, max_len=280)
             _stdlib_check_str(ev, "excerpt", eloc, path, errors, nullable=True, max_len=300)
             _stdlib_check_str(ev, "observation_kind", eloc, path, errors, enum=VALID_OBSERVATION_KINDS)
+            _stdlib_check_str(ev, "evidence_nature", eloc, path, errors, nullable=True, enum=VALID_EVIDENCE_NATURES)
+            if "first_party" in ev and not isinstance(ev["first_party"], bool):
+                errors.append(f"{path}: [{eloc}.first_party] must be a boolean.")
             _stdlib_check_str(ev, "snapshot_ref", eloc, path, errors, nullable=True, pattern=RELATIVE_REF_PATTERN)
             _stdlib_check_str(ev, "workpaper_ref", eloc, path, errors, nullable=True, pattern=RELATIVE_REF_PATTERN)
             _stdlib_check_str(ev, "content_hash", eloc, path, errors, nullable=True, pattern=SHA256_HEX_PATTERN)
@@ -3179,16 +3196,31 @@ def validate_record(
         for art in raw_arts
     )
     if tier and tier >= 2 and data.get("status") != "collection-gap" and unique_source_count <= 1:
+        fp_items = [
+            ev
+            for ev in evidence
+            if isinstance(ev, dict)
+            and ev.get("id") not in local_circular_ids
+            and _is_first_party_evidence(ev)
+            and _as_dict(ev.get("source_grading")).get("simple_grade") != "unverified"
+        ]
+        has_fp = bool(fp_items)
+        has_verified_fp = any(ev.get("verified_by_human") is True for ev in fp_items)
+        fp_scoped_high_ok = has_verified_fp and claim.get("type") in {
+            "exposure",
+            "activity-status",
+            "capability",
+        }
         for label in ("effective_judgment", "ai_judgment"):
             j_obj = judgment.get(label)
             if not isinstance(j_obj, dict):
                 continue
             conf = j_obj.get("analytic_confidence")
-            if conf == "high":
+            if conf == "high" and not fp_scoped_high_ok:
                 warnings.append(
                     f"{path}: Single-source concentration (unique_source_count={unique_source_count}) conflicts with {label}.analytic_confidence='high'."
                 )
-            elif conf == "moderate" and not has_qoi_corroboration_gaps:
+            elif conf == "moderate" and not (has_fp or has_qoi_corroboration_gaps):
                 warnings.append(
                     f"{path}: Single-source concentration (unique_source_count={unique_source_count}) with {label}.analytic_confidence='moderate' lacks a quality-of-info artifact with non-empty corroboration_gaps."
                 )
@@ -3244,6 +3276,52 @@ def validate_record(
         warnings,
         strict_blind_hygiene=strict_blind_hygiene,
     )
+
+    raw_tested = claim.get("tested_hypothesis_ids")
+    if isinstance(raw_tested, list) and raw_tested:
+        valid_tested_ids = sat_info["ach_hyp_ids"] | sat_info["scenario_ids"]
+        seen_tested: set[str] = set()
+        tested_set: set[str] = set()
+        for tid in raw_tested:
+            if not isinstance(tid, str) or not tid:
+                continue
+            if tid in seen_tested:
+                errors.append(
+                    f"{path}: Duplicate ID '{tid}' in claim.tested_hypothesis_ids."
+                )
+            else:
+                seen_tested.add(tid)
+            if tid not in valid_tested_ids:
+                errors.append(
+                    f"{path}: claim.tested_hypothesis_ids references unknown hypothesis/scenario ID '{tid}'."
+                )
+            else:
+                tested_set.add(tid)
+        if tested_set and data.get("status") != "collection-gap":
+            for art in raw_arts:
+                if not isinstance(art, dict) or art.get("technique") != "ach":
+                    continue
+                sens_obj = _as_dict(art.get("sensitivity"))
+                score_margin = sens_obj.get("score_margin")
+                tied_raw = sens_obj.get("tied_leading_hypothesis_ids")
+                if (
+                    score_margin == 0
+                    and not isinstance(score_margin, bool)
+                    and isinstance(tied_raw, list)
+                    and len(tied_raw) >= 2
+                ):
+                    tied_set = {t for t in tied_raw if isinstance(t, str) and t}
+                    if tested_set < tied_set:
+                        flagged_labels = [
+                            f"{lbl}='{j_obj.get('estimative_probability')}'"
+                            for lbl in ("effective_judgment", "ai_judgment")
+                            if isinstance((j_obj := judgment.get(lbl)), dict)
+                            and j_obj.get("estimative_probability") in {"likely", "highly-likely", "almost-certain"}
+                        ]
+                        if flagged_labels:
+                            warnings.append(
+                                f"{path}: claim.tested_hypothesis_ids={sorted(tested_set)} covers only a strict subset of exact-tie ACH leading hypotheses {sorted(tied_set)} (score_margin=0), conflicting with {', '.join(flagged_labels)} (>= 'likely'); consider testing the disjunctive union {sorted(tied_set)} or lowering estimative_probability."
+                            )
 
     valid_resolves = (
         sat_info["artifact_ids"]
@@ -3357,6 +3435,7 @@ def _strip_neutral_fields(proj: dict[str, Any]) -> None:
         claim.pop("statement", None)
         claim.pop("narrative", None)
         claim.pop("title", None)
+        claim.pop("tested_hypothesis_ids", None)
     proj.pop("judgment", None)
     proj.pop("reviews", None)
     prov = proj.get("provenance")
@@ -6339,6 +6418,16 @@ def render_markdown(
             lines.extend(["", f"> **Outcome / Resolution:** `{cal_obj['outcome']}`{res_by}{res_at}{res_note}"])
         lines.extend(["", "## Claim & Grounded Narrative"])
         lines.extend(_md_blockquote(str(claim["statement"])))
+        tested_ids = claim.get("tested_hypothesis_ids")
+        if isinstance(tested_ids, list) and tested_ids:
+            if consumer:
+                tested_parts = [target_labels.get(tid) or str(tid) for tid in tested_ids]
+            else:
+                tested_parts = [
+                    f"`{tid}` ({target_labels[tid]})" if tid in target_labels else f"`{tid}`"
+                    for tid in tested_ids
+                ]
+            lines.extend(["", f"**Tests Hypotheses:** {' ∪ '.join(tested_parts)}"])
         if claim.get("narrative"):
             lines.extend(["", claim["narrative"]])
         meta_bits = []
@@ -6490,6 +6579,10 @@ def render_markdown(
             decep = sg.get("deception_risk")
             if decep in {"medium", "high"}:
                 grade_parts.append(f"deception:{decep}")
+            if _is_first_party_evidence(ev):
+                grade_parts.append("1st-party")
+            if ev.get("evidence_nature") == "assertion":
+                grade_parts.append("assertion")
             grade_str = " · ".join(grade_parts) if grade_parts else "—"
             sref = str(ev.get("source_ref") or "")
             if sref.startswith(("http://", "https://")):
@@ -6532,9 +6625,16 @@ def render_markdown(
                 grade_parts.append(f"derived_from:{','.join(derived_refs)}")
             if sg.get("deception_risk"):
                 grade_parts.append(f"decep:{sg['deception_risk']}")
+            if _is_first_party_evidence(ev):
+                grade_parts.append("1st-party")
             grade_str = " · ".join(grade_parts) if grade_parts else "—"
             ver_mark = " " if blind else ("x" if ev.get("verified_by_human") else " ")
-            kind_str = f"`{ev['observation_kind']}`" if ev.get("observation_kind") else "—"
+            kind_parts: list[str] = []
+            if ev.get("observation_kind"):
+                kind_parts.append(f"`{ev['observation_kind']}`")
+            if isinstance(ev.get("evidence_nature"), str) and ev["evidence_nature"]:
+                kind_parts.append(ev["evidence_nature"])
+            kind_str = " · ".join(kind_parts) if kind_parts else "—"
             snap_str = "yes" if ev.get("snapshot_ref") else "—"
             lines.append(
                 f"| `{_md_cell(ev['id'])}` | {kind_str} | `[{ver_mark}]` | {snap_str} | {_md_cell(grade_str)} | `{_md_cell(ev['source_ref'])}` | {_md_cell(ev['summary'])} |"
@@ -7388,6 +7488,7 @@ def init_assessment(
                 "scope": scope or "Global enterprise edge appliances",
                 "timeframe": timeframe or default_timeframe,
                 "question": question or "Is Cluster Alpha direct continuation of Actor X, shared-tooling reuse, or an unrelated actor?",
+                "tested_hypothesis_ids": [leading_id] if leading_id else [],
             },
             "decision_context": {
                 "consumers": resolved_consumers,
@@ -7655,6 +7756,7 @@ def query_index(
     reasoning_effort: str | None = None,
     requirement: str | None = None,
     source: str | None = None,
+    open_signposts: bool = False,
 ) -> dict[str, Any]:
     """Query index.jsonl (auto-detecting staleness) without hydrating full archives."""
     if not directory.is_dir():
@@ -7766,12 +7868,14 @@ def query_index(
             hay = " ".join(_iter_entry_strings(entry)).lower()
             if q not in hay:
                 continue
-        if src_raw is not None:
+        rec: dict[str, Any] | None = None
+        if src_raw is not None or open_signposts:
             rel_path = entry.get("path")
             rec_path = (directory / rel_path) if isinstance(rel_path, str) and rel_path else None
             if rec_path is None or not rec_path.is_file():
                 continue
             rec = load_record(rec_path)
+        if src_raw is not None and rec is not None:
             ev_list = [ev for ev in (rec.get("evidence") or []) if isinstance(ev, dict)]
             if src_is_group:
                 if not src_grp_want or not any(
@@ -7792,6 +7896,18 @@ def query_index(
                             src_fields.append(val)
                 if not any(src_q in fld.lower() for fld in src_fields):
                     continue
+        if open_signposts and rec is not None:
+            open_sp_count = 0
+            for art in _as_list(rec.get("sat_artifacts")):
+                if not isinstance(art, dict) or art.get("technique") != "indicators-signposts":
+                    continue
+                for sp in _as_list(art.get("signposts")):
+                    if isinstance(sp, dict) and sp.get("status") in {None, "planned", "watching"}:
+                        open_sp_count += 1
+            if open_sp_count == 0:
+                continue
+            entry = dict(entry)
+            entry["open_signposts"] = open_sp_count
         matches.append(entry)
     if sort_by == "created_at":
         matches.sort(key=lambda e: str(e.get("created_at") or ""), reverse=True)
@@ -7985,14 +8101,21 @@ def _cmd_query(args: argparse.Namespace) -> int:
         reasoning_effort=args.reasoning_effort,
         requirement=args.requirement,
         source=args.source,
+        open_signposts=args.open_signposts,
     )
     if args.format == "table":
-        out_lines = [
-            f"{'ID':<14} {'Status':<15} {'Tier':>4} {'PHIA':<22} {'Conf':<9} {'Clearance':<20} {'Owner':<16}",
-            "-" * 106,
-        ]
+        if args.open_signposts:
+            out_lines = [
+                f"{'ID':<14} {'Status':<15} {'Tier':>4} {'PHIA':<22} {'Conf':<9} {'Clearance':<20} {'Owner':<16} {'Open SP':>7}",
+                "-" * 114,
+            ]
+        else:
+            out_lines = [
+                f"{'ID':<14} {'Status':<15} {'Tier':>4} {'PHIA':<22} {'Conf':<9} {'Clearance':<20} {'Owner':<16}",
+                "-" * 106,
+            ]
         for item in res["items"]:
-            out_lines.append(
+            row = (
                 f"{str(item.get('assessment_id') or ''):<14} "
                 f"{str(item.get('status') or ''):<15} "
                 f"{str(item.get('tier') or '—'):>4} "
@@ -8001,6 +8124,9 @@ def _cmd_query(args: argparse.Namespace) -> int:
                 f"{str(item.get('dissemination_clearance') or '—'):<20} "
                 f"{str(item.get('owner') or '—'):<16}"
             )
+            if args.open_signposts:
+                row += f" {str(item.get('open_signposts', 0)):>7}"
+            out_lines.append(row)
         out_lines.append(f"\nShowing {res['returned']} of {res['match_count']} match(es) (indexed: {res['total_indexed']}).")
         _write_stdout_text("\n".join(out_lines) + "\n")
     else:
@@ -8462,6 +8588,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_qry.add_argument("--consumer", help="Filter by decision_context.consumers entry.")
     p_qry.add_argument("--requirement", help="Filter by decision_context.requirement_ids entry (case-insensitive exact match, e.g., PIR-03).")
     p_qry.add_argument("--source", help="Filter by source URI, source_group (or grp:<name>), shared snapshot_ref, or input_refs substring.")
+    p_qry.add_argument("--open-signposts", action="store_true", help="Only return assessments with open signposts (status 'planned', 'watching', or unset).")
     p_qry.add_argument("--owner", help="Filter by team_governance.owner.")
     p_qry.add_argument("--tier", type=int, choices=[1, 2, 3], help="Filter by assessment tier.")
     p_qry.add_argument("--differential", choices=["high", "moderate", "low", "none"], help="Filter by decision_differential.")

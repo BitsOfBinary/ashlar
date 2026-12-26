@@ -1,7 +1,8 @@
 # Local working assessments, snapshots, workpapers, and L0 index.
 # Ignored by default so internal or TLP-restricted CTI records are not accidentally
-# committed to an Ashlar clone. If your team uses a private fork as its Git-tracked
-# archive, remove or comment out the line below.
+# committed to an Ashlar clone. If your team tracks assessments/ in a private fork
+# as its Git archive, replace `assessments/` below with `assessments/index.jsonl`
+# so derived L0 index rebuilds never cause Git merge conflicts.
 assessments/
 
 # Custom working directories: ignore sidecar artifacts while keeping locked reference suites

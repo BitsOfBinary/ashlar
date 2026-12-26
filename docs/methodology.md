@@ -107,6 +107,15 @@ Use these `python scripts/cti_assess.py` subcommands to move an assessment betwe
 
 Every mutating `claim-review`, `review`, `supersede`, and `flag-needs-review` entry attaches a chained `audit_hash` (`sha256:...`) so changes remain tamper-evident.
 
+### Small-Team Git-PR Workflow (Zero-Server Multi-Reviewer Pattern)
+
+Teams that want multi-reviewer governance without standing up a server can run Ashlar over a private Git repository (replace `assessments/` with `assessments/index.jsonl` in `.gitignore`):
+
+1. **Branch and PR per assessment or batch:** Open a branch and pull request for each new assessment or source-intake fan-out batch, leaving AI drafts as `ai-candidate`.
+2. **Optimistic locking on review:** Have the second reviewer check out the PR branch and run `review` with `--if-updated-at <updated_at>` so concurrent edits fail instead of silently overwriting each other.
+3. **CI merge gate, gitignored index:** Keep `index.jsonl` gitignored as a derived L0 cache rebuilt locally or in CI (`index --dir assessments`), and run `validate assessments` in CI as a required merge gate.
+4. **Local-only workbench:** Keep `serve` strictly single-user local (`127.0.0.1`); do not expose it as a shared team server.
+
 ---
 
 ## 3. Flexible Decision Context ("So What?")
@@ -180,7 +189,7 @@ Run `cti_assess.py recalc-ach <file> --override E1:H1=I --reviewer analyst:name 
 
 Probability bands follow the [UK PHIA Probability Yardstick](../REFERENCES.md#uk-phia-probability-yardstick). The Brier midpoints below are standard midpoints of the official percentage bands used for [Brier Score](../REFERENCES.md#brier-score-forecast-calibration) calculations.
 
-Always write `claim.statement` as a **direct, plain-fact statement without hedging words** (put likelihood in `estimative_probability`, not words like `"likely"`, `"unlikely"`, or `"may be"` inside the claim text) so `outcome: "confirmed"` maps unambiguously to $y = 1$ in Brier scoring. When a signpost does not point to a specific hypothesis (`target_hypothesis_id: null`), align its direction with `claim.statement` (for example, if the claim states a single incident, evidence of multiple victims `invalidates` the claim).
+Always write `claim.statement` as a **direct, plain-fact statement without hedging words** (put likelihood in `estimative_probability`, not words like `"likely"`, `"unlikely"`, or `"may be"` inside the claim text) so `outcome: "confirmed"` maps unambiguously to $y = 1$ in Brier scoring. When a signpost does not point to a specific hypothesis (`target_hypothesis_id: null`), align its direction with `claim.statement` (for example, if the claim states a single incident, evidence of multiple victims `invalidates` the claim). When an assessment uses ACH, set `claim.tested_hypothesis_ids` to bind `estimative_probability` and Brier scoring explicitly to either a single hypothesis (e.g., `["H1"]`) or an intentional disjunctive union (e.g., `["H1", "H2"]`). Making that tested set explicit avoids ambiguity when mapping scalar PHIA probabilities and binary outcomes (`y = 1` iff the tested hypothesis set holds) onto a multi-hypothesis matrix.
 
 | Schema Value | PHIA Term | Band | Brier Midpoint |
 | :--- | :--- | :--- | :---: |

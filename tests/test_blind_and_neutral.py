@@ -213,6 +213,57 @@ class TestBlindAndNeutral(unittest.TestCase):
                 for k in ("model", "reasoning_effort", "model_source", "execution_mode"):
                     self.assertNotIn(k, proj["provenance"])
 
+    def test_tested_hypothesis_ids_blind_neutral_and_render(self) -> None:
+        import ashlar_web
+
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            p = d / "t3.json"
+            cti_assess.init_assessment(p, tier=3)
+            rec = cti_assess.load_record(p)
+            rec["claim"]["tested_hypothesis_ids"] = ["H1", "H2"]
+            cti_assess.save_json(p, rec)
+
+            ach = next(a for a in rec["sat_artifacts"] if a["technique"] == "ach")
+            h_labels = {h["id"]: h["label"] for h in ach["hypotheses"]}
+
+            # Full render shows backticked IDs with labels joined by ∪.
+            full_md = cti_assess.render_markdown(rec, p, blind=False)
+            self.assertIn(
+                f"**Tests Hypotheses:** `H1` ({h_labels['H1']}) ∪ `H2` ({h_labels['H2']})",
+                full_md,
+            )
+
+            # Consumer render resolves labels without bare backticked IDs.
+            cons_md = cti_assess.render_markdown(rec, p, consumer=True)
+            self.assertIn(
+                f"**Tests Hypotheses:** {h_labels['H1']} ∪ {h_labels['H2']}",
+                cons_md,
+            )
+            self.assertNotIn("`H1`", cons_md)
+
+            # Strict blind and light blind omit Tests Hypotheses entirely.
+            strict_md = cti_assess.render_markdown(rec, p, blind=True)
+            light_md = cti_assess.render_markdown(rec, p, blind=True, light_blind=True)
+            self.assertNotIn("Tests Hypotheses", strict_md)
+            self.assertNotIn("Tests Hypotheses", light_md)
+            self.assertNotIn("tested_hypothesis_ids", strict_md)
+            self.assertNotIn("tested_hypothesis_ids", light_md)
+
+            # --neutral strips claim.tested_hypothesis_ids at L1 and L2.
+            l1_n = cti_assess.build_l1_projection(rec, neutral=True)
+            l2_n = cti_assess.build_l2_projection(rec, p, neutral=True)
+            self.assertNotIn("tested_hypothesis_ids", l1_n["claim"])
+            self.assertNotIn("tested_hypothesis_ids", l2_n["claim"])
+
+            # ashlar_web strips claim.tested_hypothesis_ids in blind views.
+            ui_strict = ashlar_web.build_ui_assessment_payload(rec, p, view="strict-blind")
+            ui_light = ashlar_web.build_ui_assessment_payload(rec, p, view="light-blind")
+            self.assertNotIn("tested_hypothesis_ids", ui_strict["record"]["claim"])
+            self.assertNotIn("tested_hypothesis_ids", ui_light["record"]["claim"])
+            self.assertNotIn("Tests Hypotheses", ui_strict["markdown"])
+            self.assertNotIn("Tests Hypotheses", ui_light["markdown"])
+
 
 if __name__ == "__main__":
     unittest.main()

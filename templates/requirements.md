@@ -9,7 +9,7 @@ Optional workspace configuration read by the `cti-assess` agent (not parsed prog
 
 ## 1. Consumers & Decision Stakes (`decision_context`)
 
-Ashlar does not hardcode organisational roles in its schema. List the consumer labels (`decision_context.consumers[]`) and decisions that hinge on your assessments. `cti-assess` uses these to judge `decision_differential` (`high`, `moderate`, `low`, `none`), avoid running heavy SATs when competing hypotheses would not change any action, and—in **Source Intake / Multi-Question Fan-Out** mode—propose 1–3 distinct decision-bearing assessments from a single source pack while skipping `none`-differential sprawl.
+Ashlar does not hardcode organisational roles in its schema. List the consumer labels (`decision_context.consumers[]`) and decisions that hinge on your assessments. `cti-assess` uses these to judge `decision_differential` (`high`, `moderate`, `low`, `none`), avoid running heavy SATs when competing hypotheses would not change any action, and (in **Source Intake / Multi-Question Fan-Out** mode) propose 1–3 distinct decision-bearing assessments from a single source pack while skipping `none`-differential sprawl.
 
 Replace the placeholder rows below with your own audience (solo researcher, enterprise team, vendor, CERT, etc.):
 
@@ -43,8 +43,8 @@ By default, Ashlar assumes **public OSINT (reports, advisories, blogs) and user-
 
 ### External Corroboration Policy (Opt-In)
 
-- [x] Public OSINT / web search for independent corroboration *(already-public topics, CVEs, advisories, and published vendor claims only — uncheck for air-gapped or strict-OPSEC workspaces)*
-- [ ] Public malware / reputation lookup services *(e.g., VirusTotal, URLScan, Shodan — public indicators only, never private or TLP-restricted artefacts)*
+- [x] Public OSINT / web search for independent corroboration *(already-public topics, CVEs, advisories, and published vendor claims only; uncheck for air-gapped or strict-OPSEC workspaces)*
+- [ ] Public malware / reputation lookup services *(e.g., VirusTotal, URLScan, Shodan; public indicators only, never private or TLP-restricted artefacts)*
 
 ### Configured Internal / Authenticated Sources & Tooling (Opt-In)
 

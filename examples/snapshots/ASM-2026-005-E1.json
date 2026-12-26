@@ -8,7 +8,7 @@
   "key_observations": [
     "ARTEX is a Go-based agentic offensive framework (AOF) released open-source in July 2026 for authorized penetration testing (later restricted after widespread abuse).",
     "Given a high-level target scope, ARTEX autonomously sets verifiable goals, invokes existing offensive/network tools, maps discovered systems via graphs, and loops back to pivot or remediate failures without constant human intervention.",
-    "Observed operating at machine speed—executing approximately 2,900 sign-in attempts per minute across more than 2,250 cloud tenants continuously.",
+    "Observed operating at machine speed, executing approximately 2,900 sign-in attempts per minute across more than 2,250 cloud tenants continuously.",
     "China state-aligned actor Storm-0940 combined ARTEX with compromised credentials for multi-tenant ConnectWise Cloud Backup (former SkyKick) applications to abuse standing OAuth trust into customer Microsoft 365 environments.",
     "Across multiple affected organizations (defense, government, tech, finance), timeline from initial target selection to privileged cloud access compressed to under 3 hours.",
     "Follow-on AI-driven actions used Microsoft Graph for rapid internal reconnaissance, application credential modifications, and privilege adjustments for persistence.",

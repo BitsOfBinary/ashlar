@@ -37,8 +37,8 @@ Each **Outcome** cell uses `<probability> / <confidence>`, pairing the UK PHIA e
 - **Claim (`claim.statement`):** *"UNC6201 represents a direct tooling evolution of UNC5221 (BRICKSTORM) rather than a distinct PRC-nexus cluster sharing a quartermaster pipeline."*
 - **Question:** *"Is the UNC6201 Dell RecoverPoint zero-day (CVE-2026-22769) and GRIMBOLT campaign a direct tooling evolution of UNC5221 (BRICKSTORM), a distinct PRC-nexus cluster sharing a quartermaster/tooling pipeline, or shared/leaked appliance tooling?"*
 - **Decision at stake (`detection-engineering`, `incident-response`, `executive-risk`):** Whether to unify UNC6201/GRIMBOLT and UNC5221/BRICKSTORM under one tracking/hunting profile or maintain separate infra and escalation hypotheses.
-  - *If leading holds (`H1` — direct evolution):* If direct UNC5221 tooling evolution holds: consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
-  - *If alternative holds (`H2` — shared tooling pipeline):* If distinct PRC-nexus clusters sharing a tooling pipeline hold: maintain separate cluster tracking and share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
+  - *If leading holds (`H1`, direct evolution):* If direct UNC5221 tooling evolution holds: consolidate UNC6201 into UNC5221 campaign lineage and retrofit legacy UNC5221 hunt packages and victimology baselines to RecoverPoint.
+  - *If alternative holds (`H2`, shared tooling pipeline):* If distinct PRC-nexus clusters sharing a tooling pipeline hold: maintain separate cluster tracking and share appliance/hypervisor detections (Ghost NICs, SPA, GRIMBOLT) without assuming UNC5221 C2/infra overlaps.
 - **Real-world sources:** GTIG / Mandiant (*UNC6201 / Dell RecoverPoint CVE-2026-22769*, Feb 2026; [snapshots/ASM-2026-002-E1.json](snapshots/ASM-2026-002-E1.json), attached to `E1` and `E3`–`E8` to demonstrate L2 `_hydrated_snapshot_same_as` deduplication) and (*BRICKSTORM / UNC5221*, Sept 24, 2025; [snapshots/ASM-2026-002-E2.json](snapshots/ASM-2026-002-E2.json)), plus public U.S. DOJ PRC contractor indictment base-rate context (`E9`, `baseline-context`, excluded from `unique_source_count`). Offloaded matrix: [workpapers/ASM-2026-002.ach.json](workpapers/ASM-2026-002.ach.json).
 - **What Ashlar is doing:** Runs `quality-of-info`, `ach`, `kac`, `devils-advocacy`, and `indicators-signposts`; skips clustering and scenarios as poor fits for the question. Tags `E1`–`E8` under `source_group: "GTIG"` (`unique_source_count: 1`, triggering the `single-source concentration` callout in `--blind`) and vendor-level `independence_group: "gtig-mandiant"`. Scores `E6` (provisional UNC split) and `E8` (unpublished C2/key/registrar links) as `"N"` per non-merge and absence-of-evidence discipline, yielding an exact **0–0 tie** (`H1=0`, `H2=0`, `H3=15`, `score_margin: 0`, `close_call: true`, `tied_leading_hypothesis_ids: ["H1", "H2"]`, `pivotal_evidence_refs: []`), paired with Devil's Advocacy targeting `H1` and anchorable assumptions `A1`–`A3` (`A1` tests whether overlapping tradecraft reflects direct single-cluster evolution rather than shared quartermaster supply).
 - **AI draft call (`ai-unreviewed`):** `realistic-possibility` / `low` on `claim.statement` (testing direct UNC5221 evolution, `H1`): single-vendor GTIG reporting lacks published C2/cert/registrar pivots and binary hashes, leaving `H1` (direct evolution) and `H2` (shared tooling pipeline) tied at `0` while falsifying `H3` (`15`).
@@ -86,22 +86,22 @@ Each **Outcome** cell uses `<probability> / <confidence>`, pairing the UK PHIA e
 
 ## Before vs. After (Vanilla Prompting vs. Ashlar) & Human Overrides
 
-Three concrete, reproducible cases in this suite show how Ashlar differs from unanchored single-shot prompting—and where human review remains decisive.
+Three concrete, reproducible cases in this suite show how Ashlar differs from unanchored single-shot prompting, and where human review remains decisive.
 
-### Case A — Circularity Catch + Human Amendment (`ASM-2026-001` PromptLock v1 → v2)
+### Case A - Circularity Catch + Human Amendment (`ASM-2026-001` PromptLock v1 → v2)
 
 - **Vanilla prompt failure mode:** Treats the ESET blog, secondary trade-press digests, and social/forum reposts as multiple corroborating sources confirming an active "first AI-powered ransomware" threat, pushing the SOC/DE team to interrupt the sprint for emergency detections.
 - **Ashlar v1 (`ai-unreviewed`, now `superseded`):** Flags `derived_from: ["E1"]` on trade-press digest `E2` and forum reposts `E3` (`unique_source_count: 2` across 4 evidence items in `index.jsonl`, pairing `E1` with internal baseline `E4`). Caps the draft call at `unlikely` / `low`, keeping the sprint intact with lightweight Ollama/SPECK signpost monitoring (`S1`–`S3`).
 - **Candid human amendment in v2 (`amended`, `set_by: "human-overridden"`):** After NYU Tandon's *Ransomware 3.0* paper (`arXiv:2508.20444`, `E5`) triggers signpost `S2` and validates assumption `A1`, `supersede` preserves v1 verbatim and records a human `amend` in [promptlock-circularity-audit-v2.json](promptlock-circularity-audit-v2.json) shifting `effective_judgment` to `remote-chance` / `high` (`calibration.outcome: "falsified"`), while retaining the original `ai_judgment` (`unlikely` / `low`) side by side for audit and Brier calibration.
 
-### Case B — Honest Halt + Actionable Interim Posture (`ASM-2026-004` UNC6040 → UNC6240)
+### Case B - Honest Halt + Actionable Interim Posture (`ASM-2026-004` UNC6040 → UNC6240)
 
 - **Vanilla prompt failure mode:** Fluently picks either a single-actor merge or an access-broker split despite missing operator comms, cryptocurrency wallet linkage, and shared infrastructure between UNC6040 and UNC6240.
 - **Ashlar (`collection-gap`):** Maps the Diamond Model (`D1`) and mixed-precision chronology (`CHR1`), then halts cleanly at `status: "collection-gap"` (`estimative_probability: null`, `analytic_confidence: null`) with three concrete pivots (`CG1` infra/wallet linkage, `CG2` operator comms, `CG3` victim Salesforce OAuth audit logs) resolving `D1` and `A1`. Crucially, it avoids leaving defenders empty-handed via `decision_context.interim_posture`: *"Restrict Salesforce Connected App OAuth grants via allow-listing, enforce IP/session limits on Data Loader, and alert on anomalous bulk queries while attribution gaps CG1-CG3 remain open."*
 
-### Case C — Where Human Audit Still Matters (`ASM-2026-002` Cell Override)
+### Case C - Where Human Audit Still Matters (`ASM-2026-002` Cell Override)
 
-Deterministic math protects against arithmetic slips, not subjective cell scoring. Flipping just two `N` cells to `I` (`E6` provisional cluster split and `E8` omitted infrastructure links) breaks the `0`–`0` tie—and immediately reveals single-vendor dominance:
+Deterministic math protects against arithmetic slips, not subjective cell scoring. Flipping just two `N` cells to `I` (`E6` provisional cluster split and `E8` omitted infrastructure links) breaks the `0`–`0` tie and immediately reveals single-vendor dominance:
 
 ```sh
 python scripts/cti_assess.py recalc-ach examples/unc6201-grimbolt-attribution.json --override E6:H1=I --override E8:H1=I --reviewer analyst:you --reason "Test vendor-split and missing-infra sensitivity" --dry-run
@@ -111,7 +111,7 @@ Verified dry-run output:
 - **`scores`:** `{"H1": 2, "H2": 0, "H3": 15}` (up from `H1=0`, `H2=0`, `H3=15`)
 - **`leading_hypothesis_id`:** `"H2"` (`runner_up_hypothesis_id: "H1"`, `score_margin: 2`, `close_call: true`)
 - **`pivotal_evidence_refs`:** `["E6", "E8"]`
-- **`pivotal_independence_groups`:** `["gtig-mandiant"]` — surfacing immediately that the entire tie-break rests on one vendor's reporting group.
+- **`pivotal_independence_groups`:** `["gtig-mandiant"]`, surfacing immediately that the entire tie-break rests on one vendor's reporting group.
 
 ## What This Suite Shows (and Doesn't)
 

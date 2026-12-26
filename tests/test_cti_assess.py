@@ -467,7 +467,7 @@ class TestCtiAssess(unittest.TestCase):
         rec_dm = cti_assess.load_record(p_dm)
         blind_dm = cti_assess.render_markdown(rec_dm, p_dm, blind=True)
         full_dm = cti_assess.render_markdown(rec_dm, p_dm, blind=False)
-        self.assertIn("## SAT: Intrusion Clustering — Diamond Model\n", blind_dm)
+        self.assertIn("## SAT: Intrusion Clustering - Diamond Model\n", blind_dm)
         self.assertNotIn("handoff-iab-to-affiliate", blind_dm)
         self.assertIn("handoff-iab-to-affiliate", full_dm)
 
@@ -1221,7 +1221,7 @@ class TestCtiAssess(unittest.TestCase):
         self.assertIn("strict-blind mode", strict_md)
         self.assertIn("*(hidden in strict-blind mode)*", strict_md)
         self.assertNotIn("*(hidden in strict-blind mode)*", light_md)
-        self.assertIn("UNANCHORED BLIND REVIEW VIEW — LIGHT", light_md)
+        self.assertIn("UNANCHORED BLIND REVIEW VIEW - LIGHT", light_md)
 
         strict_matrix = strict_md.split("## SAT: Analysis of Competing Hypotheses", 1)[1].split("\n## ", 1)[0]
         light_matrix = light_md.split("## SAT: Analysis of Competing Hypotheses", 1)[1].split("\n## ", 1)[0]
@@ -1511,7 +1511,7 @@ class TestCtiAssess(unittest.TestCase):
         blind_md = cti_assess.render_markdown(base, p, blind=True)
         self.assertIn("overall_deception_likelihood: moderate", full_md)
         self.assertIn("Source manipulability warrants skepticism on persona claims.", full_md)
-        self.assertIn("## SAT: Deception Detection — MOM / POP / MOSES / EVE\n", blind_md)
+        self.assertIn("## SAT: Deception Detection - MOM / POP / MOSES / EVE\n", blind_md)
         self.assertNotIn("overall_deception_likelihood:", blind_md)
         self.assertNotIn("Source manipulability warrants skepticism on persona claims.", blind_md)
         self.assertIn("**MOM: Motive**", blind_md)
@@ -2022,7 +2022,7 @@ class TestCtiAssess(unittest.TestCase):
         sc_art = next(a for a in rec_sc["sat_artifacts"] if a["technique"] == "scenario-foresight")
         blind_sc = cti_assess.render_markdown(rec_sc, p_sc, blind=True)
         full_sc = cti_assess.render_markdown(rec_sc, p_sc, blind=False)
-        self.assertIn("UNANCHORED BLIND REVIEW VIEW — STRICT", blind_sc)
+        self.assertIn("UNANCHORED BLIND REVIEW VIEW - STRICT", blind_sc)
         self.assertIn("Framing", full_sc)
         self.assertNotIn("Framing", blind_sc)
         self.assertNotIn("skill_chain=", blind_sc)
@@ -2610,10 +2610,10 @@ class TestCtiAssess(unittest.TestCase):
         self.assertIn("Assumptions to verify after reveal", ach_blind)
 
         gap_rec = cti_assess.load_record(EXAMPLES_DIR / "unc6040-unc6240-handoff-gap.json")
-        self.assertIn("HALTED — COLLECTION GAP", cti_assess.render_markdown(gap_rec, EXAMPLES_DIR / "unc6040-unc6240-handoff-gap.json"))
+        self.assertIn("HALTED - COLLECTION GAP", cti_assess.render_markdown(gap_rec, EXAMPLES_DIR / "unc6040-unc6240-handoff-gap.json"))
         ret_rec = copy.deepcopy(rec_gov)
         ret_rec["status"] = "retracted"
-        self.assertIn("RETRACTED — DO NOT USE", cti_assess.render_markdown(ret_rec, p_gov))
+        self.assertIn("RETRACTED - DO NOT USE", cti_assess.render_markdown(ret_rec, p_gov))
 
     def test_wave3_query_stale_filters_calibration_and_stix(self) -> None:
         with tempfile.TemporaryDirectory() as td:

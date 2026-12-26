@@ -1895,7 +1895,7 @@ def serve_workspace(
     mode_desc = "READ-ONLY" if ctx["read_only"] else "LIVE READ/WRITE"
     if ctx["protected_dir"] and ctx["read_only"]:
         mode_desc += " (reference suite auto-protected)"
-    print(f"Ashlar Workbench listening at {url} [{mode_desc}] — dir: {ctx['directory']}", file=sys.stderr)
+    print(f"Ashlar Workbench listening at {url} [{mode_desc}] - dir: {ctx['directory']}", file=sys.stderr)
     print("Press Ctrl+C to stop.", file=sys.stderr)
     if open_browser:
         threading.Timer(0.25, lambda: webbrowser.open(url)).start()
@@ -1914,7 +1914,7 @@ _SPA_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 __ASHLAR_META_CSP__
-<title>Ashlar — CTI Review Workbench</title>
+<title>Ashlar - CTI Review Workbench</title>
 <style>
   :root {
     --bg: #f6f7f9;
@@ -2491,7 +2491,7 @@ __ASHLAR_META_CSP__
 
         <div class="card">
           <h2 class="step-kicker">Two ways to work in Ashlar</h2>
-          <p style="margin:6px 0 0;"><strong>Default (Read &rarr; Learn &rarr; Weigh In):</strong> Every assessment opens transparently with the AI's verdict, recommended action, reasoning, and sources up front&mdash;so you can learn from the analysis and agree or adjust in seconds.<br /><strong>Optional Guided Blind Review:</strong> On critical or contested calls (like key incident attribution), click <strong>Try Blind Review</strong> to collapse the queue, hide the AI's answer first, form your own call, and compare side-by-side.</p>
+          <p style="margin:6px 0 0;"><strong>Default (Read &rarr; Learn &rarr; Weigh In):</strong> Every assessment opens transparently with the AI's verdict, recommended action, reasoning, and sources up front, so you can learn from the analysis and agree or adjust in seconds.<br /><strong>Optional Guided Blind Review:</strong> On critical or contested calls (like key incident attribution), click <strong>Try Blind Review</strong> to collapse the queue, hide the AI's answer first, form your own call, and compare side-by-side.</p>
           <p class="muted small" style="margin:8px 0 0;"><em>Offline snapshot note:</em> Standard single-file exports bundle client-side views for convenience; use <span class="mono">export-html --blind-only</span> or <span class="mono">--consumer-only</span> when strict payload isolation is required.</p>
         </div>
 
@@ -2515,7 +2515,7 @@ __ASHLAR_META_CSP__
         </div>
 
         <div class="card">
-          <h2 class="step-kicker">Likelihood vs. Confidence (UK Professional Head of Intelligence Assessment &mdash; PHIA)</h2>
+          <h2 class="step-kicker">Likelihood vs. Confidence (UK Professional Head of Intelligence Assessment - PHIA)</h2>
           <p style="margin:6px 0 10px;"><strong>Likelihood</strong> measures how probable <em>your chosen option</em> is (0&ndash;100%). <strong>Confidence</strong> measures how strong, corroborated, and independent the evidence is. For example, an event can be <em>Likely</em> with <em>Low confidence</em> if it comes from a single vendor report.</p>
           <div class="tbl-wrap" tabindex="0" role="region" aria-label="UK PHIA likelihood scale table"><table aria-label="UK PHIA likelihood scale">
             <thead><tr><th scope="col">Term (UK PHIA)</th><th scope="col">Approx. range</th><th scope="col">Meaning</th></tr></thead>
@@ -2565,7 +2565,7 @@ __ASHLAR_META_CSP__
 
         <div class="card">
           <h2 class="step-kicker">Graph, Lifecycle &amp; Model Provenance</h2>
-          <p style="margin:6px 0 0;">Assessments link to shared assumptions (<span class="mono">ASM-ID#A#</span>) and other records. Open the <strong>Graph</strong> tab to view connected assessments and shared assumptions/sources arranged left &rarr; right in impact-flow order (if the left item changes, the right may need re-checking). Click or press Enter on any node to inspect both upstream dependencies and downstream impact. Ashlar records optional <span class="mono">model</span>, <span class="mono">reasoning_effort</span>, <span class="mono">model_source</span>, and <span class="mono">execution_mode</span> only when known&mdash;never guessed&mdash;and hides all four during <strong>Strict Blind</strong> review.</p>
+          <p style="margin:6px 0 0;">Assessments link to shared assumptions (<span class="mono">ASM-ID#A#</span>) and other records. Open the <strong>Graph</strong> tab to view connected assessments and shared assumptions/sources arranged left &rarr; right in impact-flow order (if the left item changes, the right may need re-checking). Click or press Enter on any node to inspect both upstream dependencies and downstream impact. Ashlar records optional <span class="mono">model</span>, <span class="mono">reasoning_effort</span>, <span class="mono">model_source</span>, and <span class="mono">execution_mode</span> only when known (never guessed), and hides all four during <strong>Strict Blind</strong> review.</p>
         </div>
 
         <div class="row" style="justify-content:flex-end;">
@@ -2675,7 +2675,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     },
     amend: {
       label: "Rationale for adjusting *",
-      placeholder: "e.g. Lowered to Realistic possibility \u2014 single vendor source lacks corroboration",
+      placeholder: "e.g. Lowered to Realistic possibility: single vendor source lacks corroboration",
       hint: "Explain why you changed the likelihood, confidence, statement, or scores."
     },
     defer: {
@@ -2978,12 +2978,12 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         .then(() => toast(okMsg))
         .catch(() => {
           if (fallbackCopyText(s)) toast(okMsg);
-          else toast("Clipboard unavailable \u2014 select and copy manually.", true);
+          else toast("Clipboard unavailable; select and copy manually.", true);
         });
     } else if (fallbackCopyText(s)) {
       toast(okMsg);
     } else {
-      toast("Clipboard unavailable \u2014 select and copy manually.", true);
+      toast("Clipboard unavailable; select and copy manually.", true);
     }
   }
   function downloadBlob(filename, content, mime) {
@@ -3115,7 +3115,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   function readOnlyFooterCopy() {
     if (BOOT.mode === "static") return "Offline snapshot (read-only)";
     if (BOOT.protected_dir) return "Read-only demo \u00b7 switch to assessments/ to save reviews";
-    return "Read-only mode (--read-only) \u2014 restart without --read-only to save";
+    return "Read-only mode (--read-only): restart without --read-only to save";
   }
 
   function updateHeader() {
@@ -3542,7 +3542,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         ? `<span class="pill err" style="font-size:11px;">Overdue</span>` : "";
       const phiaBit = hideBlind
         ? `Hidden`
-        : (i.phia ? esc(plainPhia(i.phia).split(" (")[0]) : (i.status === "collection-gap" ? `Halted` : `\u2014`));
+        : (i.phia ? esc(plainPhia(i.phia).split(" (")[0]) : (i.status === "collection-gap" ? `Halted` : `-`));
       const metaRight = [overdue, singleSrc].filter(Boolean).join(" ");
       return `<button class="queue-item ${isAct ? "active" : ""} ${INACTIVE_STATUSES.has(i.status) ? "inactive" : ""}" ${isAct ? 'aria-current="true"' : ""} data-action="select-asm" data-aid="${esc(i.assessment_id)}" data-ver="${Number(i.version)}">
         <div class="between" style="gap:4px;">
@@ -3680,7 +3680,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       return `Tied best fit: ${tied.map(labelOf).join(" and ")} at ${calc.totals[tied[0]]} penalty pts (close call)${flipNote}${otherTxt}.`;
     }
     const lead = tied[0];
-    const cc = calc.closeCall ? " \u2014 close call" : "";
+    const cc = calc.closeCall ? " - close call" : "";
     return `Best fit: ${labelOf(lead)} (${calc.totals[lead]} pts, margin ${calc.margin}${cc})${flipNote}${otherTxt}.`;
   }
 
@@ -3783,7 +3783,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       if (!isConsumer && sg.deception_risk && sg.deception_risk !== "low") alertTags.push(`<span class="pill warn">deception: ${esc(sg.deception_risk)}</span>`);
       if (!isBlind && !isConsumer && ev.verified_by_human) {
         if (canCheck) {
-          alertTags.push(`<span class="pill ok" title="Verified in a prior review \u2014 tick the box if you also spot-checked it for this review">verified (prior)</span>`);
+          alertTags.push(`<span class="pill ok" title="Verified in a prior review; tick the box if you also spot-checked it for this review">verified (prior)</span>`);
         } else {
           alertTags.push(`<span class="pill ok" title="Verified in a prior review">verified</span>`);
         }
@@ -3899,7 +3899,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       body += `<div class="grid3" style="margin-bottom:12px;">` + hyps.map(hyp => {
         const scCnt = (calc.scoredCounts && calc.scoredCounts[hyp.id]) || 0;
         const hasScored = !isStrict || scCnt > 0;
-        const val = isStrict ? (hasScored ? calc.totals[hyp.id] : "\u2014") : (isBlind ? "?" : calc.totals[hyp.id]);
+        const val = isStrict ? (hasScored ? calc.totals[hyp.id] : "-") : (isBlind ? "?" : calc.totals[hyp.id]);
         const isLead = !isBlind && (calc.tied || []).includes(hyp.id);
         return `<div class="subbox" style="${isLead ? "border-color:var(--primary);" : ""}">
           <div class="between"><strong class="mono">${esc(hyp.id)}</strong><strong class="mono tabular" style="font-size:15px;">${esc(val)}</strong></div>
@@ -3923,7 +3923,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
             if (isStrict) {
               const sv = st.scratchScores[ck] || "";
               body += `<td style="text-align:center;"><select ${isZero ? "disabled" : ""} aria-label="Scratch score for ${esc(r.evidence_ref)} against ${esc(h.id)}" data-change-action="scratch-cell" data-ck="${esc(ck)}" data-focus-key="scratch-${esc(ck)}" class="mono">
-                <option value="" ${sv === "" ? "selected" : ""}>\u2014</option>
+                <option value="" ${sv === "" ? "selected" : ""}>-</option>
                 ${["CC", "C", "N", "I", "II"].map(o => `<option value="${o}" ${sv === o ? "selected" : ""}>${o}</option>`).join("")}
               </select></td>`;
             } else {
@@ -3941,18 +3941,18 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         body += `</tbody></table></div>`;
       }
       if (!isStrict && ovCount) {
-        body += `<div class="between small" style="margin-top:10px;"><span style="color:var(--primary-text); font-weight:600;">${ovCount} cell override${ovCount === 1 ? "" : "s"} staged \u2014 disposition set to Adjust (Amend).</span><div class="row" style="gap:6px;"><button type="button" class="primary small" data-action="open-weigh-in" data-dec="amend">Review staged override &rarr;</button><button type="button" class="secondary small" data-action="reset-ach">Reset overrides</button></div></div>`;
+        body += `<div class="between small" style="margin-top:10px;"><span style="color:var(--primary-text); font-weight:600;">${ovCount} cell override${ovCount === 1 ? "" : "s"} staged; disposition set to Adjust (Amend).</span><div class="row" style="gap:6px;"><button type="button" class="primary small" data-action="open-weigh-in" data-dec="amend">Review staged override &rarr;</button><button type="button" class="secondary small" data-action="reset-ach">Reset overrides</button></div></div>`;
       }
       return drawerHtml("drawer-ach", title, badge, body, forceDefaultOpen, asSub);
     }
 
     if (tech === "cluster-diamond") {
       const hdr = isBlind ? "Cluster comparison (Diamond model)" : `Cluster comparison: ${art.relationship_hypothesis || ""}`;
-      let body = `<div class="muted small" style="margin-bottom:8px;">Subject: <span class="mono">${esc(art.subject_ref)}</span> vs <span class="mono">${esc((art.compared_against || []).join(", ") || "\u2014")}</span></div>`;
+      let body = `<div class="muted small" style="margin-bottom:8px;">Subject: <span class="mono">${esc(art.subject_ref)}</span> vs <span class="mono">${esc((art.compared_against || []).join(", ") || "-")}</span></div>`;
       if (!isBlind && art.diagnostic_summary) body += `<div class="subbox small" style="margin-bottom:10px;">${esc(art.diagnostic_summary)}</div>`;
       body += `<div class="grid2">` + ["adversary", "capability", "infrastructure", "victim"].map(vn => {
         const vo = (art.vertices || {})[vn] || {};
-        return `<div class="subbox"><div class="between"><strong>${esc(vn[0].toUpperCase() + vn.slice(1))}</strong><span class="muted small">${isStrict ? "hidden" : esc(vo.alignment || "\u2014")}</span></div><div class="small muted" style="margin-top:4px;">${esc(vo.note || "")}</div>${vo.evidence_refs && vo.evidence_refs.length ? `<div class="row" style="gap:4px; margin-top:6px;">${renderCiteChips(vo.evidence_refs, validEvIds)}</div>` : ""}</div>`;
+        return `<div class="subbox"><div class="between"><strong>${esc(vn[0].toUpperCase() + vn.slice(1))}</strong><span class="muted small">${isStrict ? "hidden" : esc(vo.alignment || "-")}</span></div><div class="small muted" style="margin-top:4px;">${esc(vo.note || "")}</div>${vo.evidence_refs && vo.evidence_refs.length ? `<div class="row" style="gap:4px; margin-top:6px;">${renderCiteChips(vo.evidence_refs, validEvIds)}</div>` : ""}</div>`;
       }).join("") + `</div>`;
       return drawerHtml("drawer-diamond", hdr, "", body, forceDefaultOpen, asSub);
     }
@@ -3966,7 +3966,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           const et = ev.event_time_end ? `${ev.event_time} \u2192 ${ev.event_time_end}` : (ev.event_time || "unknown");
           const prec = ev.time_precision ? `<span class="muted small">${esc(ev.time_precision)}</span>` : "";
           const phase = ev.actor_or_phase ? `<span class="muted small" style="font-weight:600;">${esc(ev.actor_or_phase)}</span>` : "";
-          return `<tr><td class="mono">${esc(ev.id || "\u2014")}</td><td class="mono">${esc(et)}${prec ? `<div>${prec}</div>` : ""}</td><td class="mono muted">${esc(ev.reported_at || "\u2014")}</td><td>${phase ? `<div style="margin-bottom:2px;">${phase}</div>` : ""}${esc(ev.event || "")}${ev.lag_note ? `<div class="muted small">Reporting lag: ${esc(ev.lag_note)}</div>` : ""}${ev.evidence_refs && ev.evidence_refs.length ? `<div class="row" style="gap:4px; margin-top:4px;">${renderCiteChips(ev.evidence_refs, validEvIds)}</div>` : ""}</td></tr>`;
+          return `<tr><td class="mono">${esc(ev.id || "-")}</td><td class="mono">${esc(et)}${prec ? `<div>${prec}</div>` : ""}</td><td class="mono muted">${esc(ev.reported_at || "-")}</td><td>${phase ? `<div style="margin-bottom:2px;">${phase}</div>` : ""}${esc(ev.event || "")}${ev.lag_note ? `<div class="muted small">Reporting lag: ${esc(ev.lag_note)}</div>` : ""}${ev.evidence_refs && ev.evidence_refs.length ? `<div class="row" style="gap:4px; margin-top:4px;">${renderCiteChips(ev.evidence_refs, validEvIds)}</div>` : ""}</td></tr>`;
         }).join("") + `</tbody></table></div>`;
       if (Array.isArray(art.timeline_gaps) && art.timeline_gaps.length) {
         body += `<div class="warnbox" style="margin-top:10px;"><strong>Sequence / timeline gaps:</strong><ul style="margin:4px 0 0 18px; padding:0;">${art.timeline_gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul></div>`;
@@ -3985,7 +3985,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       if (art.subject) body += `<div class="muted small" style="margin-bottom:8px;"><strong>Subject:</strong> ${esc(art.subject)}</div>`;
       if (!isBlind && art.diagnostic_summary) body += `<div class="subbox small" style="margin-bottom:10px;">${esc(art.diagnostic_summary)}</div>`;
       body += `<div class="grid2">` + dims.map(([l, d]) =>
-        `<div class="subbox"><div class="between"><strong>${esc(l)}</strong><span class="muted small">${isStrict ? "hidden" : esc(d.rating || "\u2014")}</span></div><div class="small muted" style="margin-top:4px;">${esc(d.note || "")}</div>${d.evidence_refs && d.evidence_refs.length ? `<div class="row" style="gap:4px; margin-top:6px;">${renderCiteChips(d.evidence_refs, validEvIds)}</div>` : ""}</div>`
+        `<div class="subbox"><div class="between"><strong>${esc(l)}</strong><span class="muted small">${isStrict ? "hidden" : esc(d.rating || "-")}</span></div><div class="small muted" style="margin-top:4px;">${esc(d.note || "")}</div>${d.evidence_refs && d.evidence_refs.length ? `<div class="row" style="gap:4px; margin-top:6px;">${renderCiteChips(d.evidence_refs, validEvIds)}</div>` : ""}</div>`
       ).join("") + `</div>`;
       if (!isStrict && Array.isArray(art.indicators_of_deception) && art.indicators_of_deception.length) {
         body += `<div class="warnbox" style="margin-top:10px;"><strong>Indicators of deception:</strong><ul style="margin:4px 0 0 18px; padding:0;">${art.indicators_of_deception.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
@@ -4104,7 +4104,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const blindPaths = Array.isArray(dc.blind_paths) ? dc.blind_paths : [];
     const haltOpt = {
       id: "halt",
-      title: "Insufficient evidence \u2014 halt / collect more",
+      title: "Insufficient evidence: halt / collect more",
       desc: "Pause making a definitive call until key collection gaps are closed.",
       skipLikelihood: true
     };
@@ -4219,7 +4219,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     let optionMatch = null; // true | false | "partial" | null
 
     if (meta.status === "collection-gap") {
-      aiSummaryLabel = "Halted \u2014 missing decisive evidence";
+      aiSummaryLabel = "Halted: missing decisive evidence";
       optionMatch = st.blindChoice === "halt";
     } else {
       const achArt = sats.find(a => a.technique === "ach");
@@ -4249,7 +4249,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       } else if (scArt && Array.isArray(scArt.scenarios)) {
         const baseSc = scArt.scenarios.find(s => s.framing === "baseline");
         if (baseSc) {
-          aiSummaryLabel = `Baseline \u2014 ${baseSc.id}: ${baseSc.label}`;
+          aiSummaryLabel = `Baseline - ${baseSc.id}: ${baseSc.label}`;
           optionMatch = st.blindChoice === baseSc.id;
         }
       } else if (meta.blind_path_map && typeof meta.blind_path_map.leading_index === "number" && /^path-[01]$/.test(st.blindChoice || "")) {
@@ -4283,11 +4283,11 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     } else if (optionMatch === "partial") {
       badge = "Partially aligned";
       tone = "warn";
-      detail = "You marked the top hypotheses tied on a close-call matrix \u2014 inspect the sensitivity note below.";
+      detail = "You marked the top hypotheses tied on a close-call matrix; inspect the sensitivity note below.";
     } else if (optionMatch === false) {
       badge = "Divergent";
       tone = "warn";
-      detail = "You picked a different option than the AI \u2014 review the evidence and reasoning below before deciding.";
+      detail = "You picked a different option than the AI; review the evidence and reasoning below before deciding.";
     } else if (aiPhia && st.blindPhia) {
       if (aiPhia === st.blindPhia && confSame) {
         badge = "Aligned on likelihood";
@@ -4296,7 +4296,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       } else {
         badge = "Different rating";
         tone = "warn";
-        detail = `You rated ${plainPhia(st.blindPhia)} (${st.blindConf || "\u2014"}); AI rated ${plainPhia(aiPhia)} (${aiConf || "\u2014"}).`;
+        detail = `You rated ${plainPhia(st.blindPhia)} (${st.blindConf || "-"}); AI rated ${plainPhia(aiPhia)} (${aiConf || "-"}).`;
       }
     }
 
@@ -4499,7 +4499,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
 
     if (isConsumer) {
       html += `<div class="step-banner no-print">
-        <span><strong>Stakeholder Brief View</strong> &mdash; clean summary ready to share or print.</span>
+        <span><strong>Stakeholder Brief View</strong> - clean summary ready to share or print.</span>
         <div class="row" style="gap:6px;">
           <button type="button" class="secondary small" data-action="print-brief">Print / Save PDF</button>
           <button type="button" class="secondary small" data-action="copy-brief">Copy Brief</button>
@@ -4585,7 +4585,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         html += `<div class="muted small" style="padding:2px 4px 12px;"><em>${kacArt._strict_hidden_count} key assumption${kacArt._strict_hidden_count === 1 ? "" : "s"} hidden until Step 2.</em></div>`;
       }
       if (rec.links && rec.links.length) {
-        const lBody = rec.links.map(lk => `<div class="small" style="margin-bottom:4px;"><span class="muted">${esc(lk.relationship)}</span> &rarr; <strong class="mono">${esc(lk.target_id)}</strong>${lk.note ? ` \u2014 <span class="muted">${esc(lk.note)}</span>` : ""}</div>`).join("");
+        const lBody = rec.links.map(lk => `<div class="small" style="margin-bottom:4px;"><span class="muted">${esc(lk.relationship)}</span> &rarr; <strong class="mono">${esc(lk.target_id)}</strong>${lk.note ? ` - <span class="muted">${esc(lk.note)}</span>` : ""}</div>`).join("");
         html += drawerHtml("drawer-links-blind", `Connected records (${rec.links.length})`, "", lBody, false);
       }
 
@@ -4596,9 +4596,9 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         ? `Rating likelihood for: "${st.blindChoiceLabel}"`
         : (optsInfo.options.length ? "Pick an option above so it's clear what you're rating." : "Rate how likely your conclusion above is.");
       const confHints = {
-        low: "Low \u2014 thin or single-source",
-        moderate: "Moderate \u2014 credible with gaps",
-        high: "High \u2014 strong, corroborated"
+        low: "Low - thin or single-source",
+        moderate: "Moderate - credible with gaps",
+        high: "High - strong, corroborated"
       };
       html += `<div class="card accent">
         <h2 class="step-kicker">3. Your Independent Call</h2>
@@ -4671,7 +4671,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           ? "Insufficient evidence / halt"
           : [st.blindPhia ? plainPhia(st.blindPhia) : "", st.blindConf ? `${st.blindConf[0].toUpperCase() + st.blindConf.slice(1)} confidence` : ""].filter(Boolean).join(" \u00b7 ");
         const aiRating = isGap
-          ? "Halted \u2014 no likelihood assigned"
+          ? "Halted: no likelihood assigned"
           : [cmp.aiPhia ? plainPhia(cmp.aiPhia) : "", cmp.aiConf ? `${cmp.aiConf[0].toUpperCase() + cmp.aiConf.slice(1)} confidence` : ""].filter(Boolean).join(" \u00b7 ");
         html += `<div class="card accent">
           <div class="between" style="margin-bottom:8px;">
@@ -4728,7 +4728,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           <h2 class="step-kicker" style="margin:0;">${isConsumer ? "Bottom Line" : "AI Verdict"}</h2>
           ${tryBlindChip}
         </div>
-        ${cal.outcome ? `<div class="subbox small" style="margin:0 0 10px; border-color:var(--primary);"><strong>Real-world outcome:</strong> <span class="mono">${esc(cal.outcome)}</span> ${cal.resolution_note ? `\u2014 ${esc(cal.resolution_note)}` : ""}</div>` : ""}
+        ${cal.outcome ? `<div class="subbox small" style="margin:0 0 10px; border-color:var(--primary);"><strong>Real-world outcome:</strong> <span class="mono">${esc(cal.outcome)}</span> ${cal.resolution_note ? `- ${esc(cal.resolution_note)}` : ""}</div>` : ""}
         <h1 class="question-title">${esc(claim.question || claim.title || meta.assessment_id)}</h1>
         <blockquote class="claim">${esc(claim.statement || "")}</blockquote>
         <div class="row" style="gap:8px; margin-top:8px;">
@@ -4768,7 +4768,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         <p style="margin:0;">${formatNarrativeWithCitations(claim.narrative || "", validEvIds)}</p>`;
       if (!isConsumer && aiJ && (effJ.estimative_probability !== aiJ.estimative_probability || effJ.analytic_confidence !== aiJ.analytic_confidence)) {
         html += `<div class="card-divider small muted">
-          <strong>Human override:</strong> AI said ${esc(plainPhia(aiJ.estimative_probability))} (${esc(aiJ.analytic_confidence || "\u2014")}); current call is ${esc(plainPhia(effJ.estimative_probability))} (${esc(effJ.analytic_confidence || "\u2014")}).
+          <strong>Human override:</strong> AI said ${esc(plainPhia(aiJ.estimative_probability))} (${esc(aiJ.analytic_confidence || "-")}); current call is ${esc(plainPhia(effJ.estimative_probability))} (${esc(effJ.analytic_confidence || "-")}).
         </div>`;
       }
       html += `</div>`;
@@ -4904,7 +4904,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
                 isPiv ? "(ACH pivotal)" : "",
                 ev.verified_by_human ? "(previously verified)" : ""
               ].filter(Boolean);
-              return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-ev-chip" data-ev="${esc(ev.id)}" data-pivotal="${isPiv ? "1" : "0"}" title="${esc(tipBits.join(" \u2014 "))}">${checked ? "\u2713 " : ""}${esc(ev.id)}${isPiv ? " \u2605" : ""}</button>`;
+              return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-ev-chip" data-ev="${esc(ev.id)}" data-pivotal="${isPiv ? "1" : "0"}" title="${esc(tipBits.join(" - "))}">${checked ? "\u2713 " : ""}${esc(ev.id)}${isPiv ? " \u2605" : ""}</button>`;
             }).join("");
             let kacPickerHtml = "";
             if (totalKac > 0) {
@@ -4915,11 +4915,11 @@ __ASHLAR_STATIC_BUNDLE_TAG__
                 const checked = st.reviewedKac.has(a.id);
                 const chipLabel = isHigh ? `${a.id} high` : a.id;
                 const tipBits = [a.fragility ? `${a.fragility} risk` : "", a.statement ? trunc(a.statement, 160) : ""].filter(Boolean);
-                return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""} ${isHigh ? "warn-req" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-kac-chip" data-kac="${esc(a.id)}" data-kac-label="${esc(chipLabel)}" title="${esc(tipBits.join(" \u2014 "))}">${checked ? "\u2713 " : ""}${esc(chipLabel)}</button>`;
+                return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""} ${isHigh ? "warn-req" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-kac-chip" data-kac="${esc(a.id)}" data-kac-label="${esc(chipLabel)}" title="${esc(tipBits.join(" - "))}">${checked ? "\u2713 " : ""}${esc(chipLabel)}</button>`;
               }).join("") + upstreamAssumps.map(u => {
                 const checked = st.reviewedKac.has(u.target_id);
                 const tipBits = [u.relationship || "", u.note ? trunc(u.note, 140) : ""].filter(Boolean);
-                return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-kac-chip" data-kac="${esc(u.target_id)}" data-kac-label="${esc(u.target_id)}" title="${esc(tipBits.join(" \u2014 "))}">${checked ? "\u2713 " : ""}${esc(u.target_id)}</button>`;
+                return `<button type="button" class="vpick-chip mono ${checked ? "checked" : ""}" aria-pressed="${checked ? "true" : "false"}" data-action="toggle-kac-chip" data-kac="${esc(u.target_id)}" data-kac-label="${esc(u.target_id)}" title="${esc(tipBits.join(" - "))}">${checked ? "\u2713 " : ""}${esc(u.target_id)}</button>`;
               }).join("");
               kacPickerHtml = `<div id="weighInVerifyKac" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
                 <div class="between" style="gap:6px;">
@@ -4945,7 +4945,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
                   </div>
                 </div>
                 <div class="vpick-list">${evChips}</div>
-                ${pivotalSet.size > 0 ? `<div class="muted small" style="margin-top:6px;">\u2605 = pivotal source (decisive in ACH \u2014 removing it flips or ties the top hypothesis; recommended to check)</div>` : ""}
+                ${pivotalSet.size > 0 ? `<div class="muted small" style="margin-top:6px;">\u2605 = pivotal source (decisive in ACH; removing it flips or ties the top hypothesis; recommended to check)</div>` : ""}
               </div>
               ${kacPickerHtml}
               <div class="muted small" style="margin-top:8px;">Selections stay synced with the Evidence and Key assumptions drawers and are saved to this review's audit trail.</div>
@@ -5285,7 +5285,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     st.view = canUseView("full") ? "full" : allowedViewsList()[0];
     await loadAssessment(meta.assessment_id, meta.version, false);
     window.scrollTo({ top: 0, behavior: scrollBehavior() });
-    toast("Skipped blind review \u2014 recorded as anchored review.");
+    toast("Skipped blind review; recorded as anchored review.");
   }
 
   async function completeStage1() {
@@ -5313,7 +5313,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
   function showMarkdownModal() {
     if (!activePayload) return;
     openModal(
-      `${activePayload.meta.assessment_id} \u2014 Markdown source`,
+      `${activePayload.meta.assessment_id} - Markdown source`,
       activePayload.markdown || "",
       [{ text: activePayload.meta.view, cls: "pri" }],
       null,
@@ -5344,7 +5344,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       const parts = [];
       if (snap.snapshot_ref) parts.push(`File: ${snap.snapshot_ref}`);
       if (snap.content_hash) parts.push(`Hash: ${snap.content_hash}`);
-      if (snap.truncated) parts.push(`[Truncated \u2014 total ${snap.total_bytes} bytes]`);
+      if (snap.truncated) parts.push(`[Truncated - total ${snap.total_bytes} bytes]`);
       if (snap.requires_override) {
         parts.push("", "Snapshot content withheld because SHA-256 verification failed.");
       } else if (snap.content) {
@@ -5400,7 +5400,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     const st = getState(meta);
     const patch = buildStaticReviewPatch(meta, st);
     downloadBlob(`${meta.assessment_id}-v${meta.version}-review-patch.json`, JSON.stringify(patch, null, 2) + "\n", "application/json");
-    toast("Downloaded review patch JSON \u2014 run the included CLI command to validate and finalize.");
+    toast("Downloaded review patch JSON; run the included CLI command to validate and finalize.");
   }
 
   async function reloadKeepDraft() {
@@ -5601,7 +5601,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
 
     if (rec.links && rec.links.length) {
       body += `<div class="card-divider small"><div class="muted" style="font-weight:600; margin-bottom:4px;">Connected links (${rec.links.length})</div>` +
-        rec.links.map(lk => `<div style="margin-bottom:4px;"><span class="muted">${esc(lk.relationship)}</span> &rarr; <strong class="mono">${esc(lk.target_id)}</strong>${lk.note ? ` \u2014 <span class="muted">${esc(lk.note)}</span>` : ""}</div>`).join("") + `</div>`;
+        rec.links.map(lk => `<div style="margin-bottom:4px;"><span class="muted">${esc(lk.relationship)}</span> &rarr; <strong class="mono">${esc(lk.target_id)}</strong>${lk.note ? ` - <span class="muted">${esc(lk.note)}</span>` : ""}</div>`).join("") + `</div>`;
     }
 
     if (rec.reviews && rec.reviews.length) {
@@ -5935,8 +5935,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       return groups[b].count - groups[a].count || a.localeCompare(b);
     });
 
-    const aiBrierTxt = (cal.ai_mean_brier !== null && cal.ai_mean_brier !== undefined) ? Number(cal.ai_mean_brier).toFixed(4) : "\u2014";
-    const effBrierTxt = (cal.effective_mean_brier !== null && cal.effective_mean_brier !== undefined) ? Number(cal.effective_mean_brier).toFixed(4) : "\u2014";
+    const aiBrierTxt = (cal.ai_mean_brier !== null && cal.ai_mean_brier !== undefined) ? Number(cal.ai_mean_brier).toFixed(4) : "-";
+    const effBrierTxt = (cal.effective_mean_brier !== null && cal.effective_mean_brier !== undefined) ? Number(cal.effective_mean_brier).toFixed(4) : "-";
     const paired = cal.paired_ai_vs_human || {};
     const resCount = Number(cal.resolved_count || 0);
     const showBrierCol = resCount > 0 || Object.keys(brierByModel).length > 0;
@@ -6000,17 +6000,17 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         if (g.inactive) statusBits.push(`${g.inactive} closed`);
         const srcHtml = g.modelSources.size
           ? `<span class="mono small muted">${esc(Array.from(g.modelSources).sort().join(", "))}</span>`
-          : `<span class="muted">\u2014</span>`;
+          : `<span class="muted">-</span>`;
         const emHtml = g.execModes.size
           ? `<span class="mono small muted">${esc(Array.from(g.execModes).sort().join(", "))}</span>`
-          : `<span class="muted">\u2014</span>`;
+          : `<span class="muted">-</span>`;
         const revTxt = pm.reviewed
           ? `${pm.reviewed} / ${pm.amended || 0}${pm.prob_downgraded ? ` (${pm.prob_downgraded} prob\u2193)` : ""}`
-          : `<span class="muted">\u2014</span>`;
-        const brierVal = (mb !== undefined && mb !== null) ? Number(mb).toFixed(4) : "\u2014";
+          : `<span class="muted">-</span>`;
+        const brierVal = (mb !== undefined && mb !== null) ? Number(mb).toFixed(4) : "-";
         const filterMod = g.model ? g.model : "__unknown__";
         const filterEff = g.effort ? g.effort : "__unset__";
-        const phBadge = isPh ? `<span class="pill warn" style="margin-left:6px; font-size:11px;" title="Generic placeholder model name — replace with a concrete model ID or clear to null">placeholder</span>` : "";
+        const phBadge = isPh ? `<span class="pill warn" style="margin-left:6px; font-size:11px;" title="Generic placeholder model name; replace with a concrete model ID or clear to null">placeholder</span>` : "";
         html += `<tr>
           <td><button type="button" class="ghost mono small" style="padding:2px 6px; color:var(--primary-text); font-weight:600; text-align:left;" data-action="filter-model" data-model="${esc(filterMod)}" data-effort="${esc(filterEff)}" title="Filter queue to this model profile">${esc(k)}</button>${phBadge}</td>
           <td class="tabular"><strong>${g.count}</strong>${statusBits.length ? ` <span class="muted small">(${esc(statusBits.join(", "))})</span>` : ""}</td>
@@ -6118,8 +6118,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           </td>
           <td><span class="pill ${statusTone(i.status)}" style="font-size:11px;">${esc(plainStatus(i.status))}</span></td>
           <td>${modelHtml}</td>
-          <td class="mono small muted">${i.model_source ? esc(i.model_source) : "\u2014"}</td>
-          <td class="mono small muted">${i.execution_mode ? esc(i.execution_mode) : "\u2014"}</td>
+          <td class="mono small muted">${i.model_source ? esc(i.model_source) : "-"}</td>
+          <td class="mono small muted">${i.execution_mode ? esc(i.execution_mode) : "-"}</td>
         </tr>`;
       });
     }
@@ -6174,8 +6174,8 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           <td class="mono">${esc(it.assessment_id)}</td>
           <td class="mono">${esc(it.model_profile || "unknown")}</td>
           <td><span class="pill">${esc(it.outcome)}</span></td>
-          <td class="mono tabular">${it.ai_brier !== undefined ? Number(it.ai_brier).toFixed(4) : "\u2014"}</td>
-          <td class="mono tabular">${it.effective_brier !== undefined ? Number(it.effective_brier).toFixed(4) : "\u2014"}</td>
+          <td class="mono tabular">${it.ai_brier !== undefined ? Number(it.ai_brier).toFixed(4) : "-"}</td>
+          <td class="mono tabular">${it.effective_brier !== undefined ? Number(it.effective_brier).toFixed(4) : "-"}</td>
         </tr>`).join("") + `</tbody></table></div></div>`;
     }
     html += `<div class="small muted">Tip: Run <span class="mono">python scripts/cti_assess.py stamp-provenance &lt;file&gt; --auto</span> for per-session runtime capture (automatic in Antigravity via <span class="mono">.agents/hooks.json</span>), or <span class="mono">stamp-provenance --dir assessments --only-missing --include-placeholders --model ...</span> to backfill manually.</div>`;
@@ -6835,7 +6835,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       const rawLbl = EDGE_IMPACT_LABEL[e.rel] || e.label || e.rel;
       const lbl = trunc(rawLbl, 18);
       const lw = Math.max(36, lbl.length * 6.8 + 10);
-      const edgeTitle = [rawLbl, e.rel !== rawLbl ? `(${e.rel})` : "", e.note].filter(Boolean).join(" \u2014 ");
+      const edgeTitle = [rawLbl, e.rel !== rawLbl ? `(${e.rel})` : "", e.note].filter(Boolean).join(" - ");
       const txtColor = isDown ? "var(--primary-text)" : isUp ? "var(--chart-1)" : "var(--muted)";
       out += `<g opacity="${op}"><title>${esc(edgeTitle)}</title>
         <path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${sw}" marker-end="${marker}" />
@@ -6884,7 +6884,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       } else {
         line3 = n.sub || "external";
       }
-      const fullTitle = `${n.label}${(n.full_title || n.statement || n.sub) ? " \u2014 " + (n.full_title || n.statement || n.sub) : ""}${n.status ? " [" + plainStatus(n.status) + "]" : ""}`;
+      const fullTitle = `${n.label}${(n.full_title || n.statement || n.sub) ? " - " + (n.full_title || n.statement || n.sub) : ""}${n.status ? " [" + plainStatus(n.status) + "]" : ""}`;
       out += `<g class="node-g${isSeed ? " is-seed" : ""}" role="button" tabindex="0" aria-label="${esc(fullTitle)}" opacity="${op}" data-action="graph-node" data-target="${esc(clickTarget)}" data-node-id="${esc(n.id)}" data-kind="${esc(n.kind)}" data-aid="${esc(n.assessment_id || "")}" data-ver="${Number(n.version || 0)}">
         <title>${esc(fullTitle)}</title>
         <rect x="${n.x - hw}" y="${n.y - hh}" width="${g.nodeW}" height="${g.nodeH}" rx="${rx}" fill="var(--card)" stroke="${stroke}" stroke-width="${isSeed ? 3.0 : (isDown || isUp) ? 2.4 : 1.7}" ${dash} />

@@ -86,16 +86,16 @@ Run `python scripts/cti_assess.py --help` for the full command list (including `
 
 ## What It Looks Like
 
-Ashlar renders a **transparent brief** by default so analysts can read, learn, and weigh in quickly—or run `serve --dir examples --open` to inspect drafts in the interactive local workbench. When stakes are high or a call is contested, switch on `--blind` to hide AI conclusions and scores until you form an independent judgment first.
+Ashlar renders a **transparent brief** by default so analysts can read, learn, and weigh in quickly, or run `serve --dir examples --open` to inspect drafts in the interactive local workbench. When stakes are high or a call is contested, switch on `--blind` to hide AI conclusions and scores until you form an independent judgment first.
 
 Excerpt from `python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --consumer`:
 
 ```markdown
-# ASM-2026-002 (v1) — Attribution — [CONSUMER BRIEF]
+# ASM-2026-002 (v1) - Attribution - [CONSUMER BRIEF]
 
 **Status:** `ai-candidate` | **Tier:** `3` | **Effective PHIA:** Realistic Possibility (≈40% to <50%) (`realistic-possibility`) | **Confidence:** `low` | **Set By:** `ai-unreviewed`
 
-> **WARNING — UNREVIEWED AI DRAFT:** Pending human verification and sign-off. Do not distribute externally or trigger high-impact actions without analyst review.
+> **WARNING - UNREVIEWED AI DRAFT:** Pending human verification and sign-off. Do not distribute externally or trigger high-impact actions without analyst review.
 
 ## Claim & Grounded Narrative
 > UNC6201 represents a direct tooling evolution of UNC5221 (BRICKSTORM) rather than a distinct PRC-nexus cluster sharing a quartermaster pipeline.
@@ -123,7 +123,7 @@ Public GTIG/Mandiant reporting links UNC6201 to active CVE-2026-22769 zero-day e
 <summary><strong>Preview strict blind review output (<code>render --blind</code>)</strong></summary>
 
 ```markdown
-# ASM-2026-002 (v1) — [UNANCHORED BLIND REVIEW VIEW — STRICT]
+# ASM-2026-002 (v1) - [UNANCHORED BLIND REVIEW VIEW - STRICT]
 
 **Status:** `ai-candidate` | **Tier:** `3` | **Claim Type:** `attribution`
 
@@ -162,7 +162,7 @@ flowchart TD
         E["External reports, TIPs, SIEM queries, or local files<br>(plus optional hashed source snapshots)"]
     end
 
-    subgraph S2 ["2. Structured Assessment — Single JSON Record"]
+    subgraph S2 ["2. Structured Assessment - Single JSON Record"]
         CTX["Decision Context & Neutral Evidence<br>Who needs the answer, what changes, and facts without spin"]
         SAT["Question-Matched Analysis<br>Only the SATs that fit the question + links to related records"]
         DRAFT["Draft Claim & AI Judgment<br>Source-cited conclusion (kept separate from final call)"]
@@ -184,18 +184,18 @@ flowchart TD
     GAP -.->|"collection tasking"| REV
 ```
 
-Ashlar is an executable tradecraft harness and audit ledger—not an IOC-lookup or enrichment runner—designed to sit alongside external TIPs, MCP servers, and SIEMs using standard URIs.
+Ashlar is an executable tradecraft harness and audit ledger, not an IOC-lookup or enrichment runner, designed to sit alongside external TIPs, MCP servers, and SIEMs using standard URIs.
 
 ### Progressive Rigor
-- **Tier 1 — Daily triage:** Plain-language chat with `quality-of-info` only and zero heavy SAT overhead (e.g., [clickfix-lure-triage.json](examples/clickfix-lure-triage.json)).
-- **Tier 2 — Compounding memory:** Saved records feed a compact local index (`index.jsonl`) and assumption graph (`blast-radius`) so your AI stops contradicting prior calls and flags affected downstream work when assumptions break.
-- **Tier 3 — Opt-in rigor & hooks:** Strict `--blind` review, deterministic ACH matrices, `export-stix` (STIX 2.1), `team_governance`, and `calibration` (`process_audit` and `outcome_brier`) activate only when stakes warrant them.
+- **Tier 1 - Daily triage:** Plain-language chat with `quality-of-info` only and zero heavy SAT overhead (e.g., [clickfix-lure-triage.json](examples/clickfix-lure-triage.json)).
+- **Tier 2 - Compounding memory:** Saved records feed a compact local index (`index.jsonl`) and assumption graph (`blast-radius`) so your AI stops contradicting prior calls and flags affected downstream work when assumptions break.
+- **Tier 3 - Opt-in rigor & hooks:** Strict `--blind` review, deterministic ACH matrices, `export-stix` (STIX 2.1), `team_governance`, and `calibration` (`process_audit` and `outcome_brier`) activate only when stakes warrant them.
 
 For the 10 composable SAT skills in `.agents/skills/`, the 4-phase adaptive pipeline, and the `L0` / `L1` / `L2` context-window budget, see [docs/ai-execution.md](docs/ai-execution.md).
 
 ### What Ashlar Enforces (and What It Doesn't)
 - **Mechanically enforced:** deterministic ACH math and tie/close-call flags, `zero-circular` weighting of `derived_from` sources, SHA-256 snapshot verification, hard `collection-gap` halts (`null` probability/confidence), strict `--blind` hiding of AI conclusions/scores before review, and append-only chained `audit_hash` review logs (local accidental-edit integrity, not multi-user cryptographic tamper-proofing).
-- **Still requires human judgment:** SATs are inspectable audit scaffolds—not debiasing magic or base-rate models. Transparent vs. `--blind` review is a deliberate speed-vs.-independence tradeoff, and phase-locking (especially in single-chat clients without isolated subagents) gives auditability and friction against lazy backfilling rather than true cognitive blindness.
+- **Still requires human judgment:** SATs are inspectable audit scaffolds, not debiasing magic or base-rate models. Transparent vs. `--blind` review is a deliberate speed-vs.-independence tradeoff, and phase-locking (especially in single-chat clients without isolated subagents) gives auditability and friction against lazy backfilling rather than true cognitive blindness.
 
 ---
 
@@ -219,4 +219,4 @@ For the 10 composable SAT skills in `.agents/skills/`, the 4-phase adaptive pipe
 
 ## License
 
-Released under the [MIT No Attribution (MIT-0)](LICENSE) license — free to use, modify, redistribute, and copy into internal or commercial workflows without attribution.
+Released under the [MIT No Attribution (MIT-0)](LICENSE) license: free to use, modify, redistribute, and copy into internal or commercial workflows without attribution.

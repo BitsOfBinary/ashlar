@@ -1,6 +1,6 @@
 # Tradecraft, Standards, and Analytical Gaps
 
-**Ashlar** builds on established intelligence tradecraft and open data standards rather than reinventing them. It serves as an **open, executable tradecraft harness and reference implementation** that complements existing Threat Intelligence Platforms (OpenCTI, MISP, Vertex Synapse, etc.) for solo and small-team AI-assisted analysis—providing structured analytical reasoning, auditable human-in-the-loop review, and cross-assessment dependency tracking.
+**Ashlar** builds on established intelligence tradecraft and open data standards rather than reinventing them. It serves as an **open, executable tradecraft harness and reference implementation** that complements existing Threat Intelligence Platforms (OpenCTI, MISP, Vertex Synapse, etc.) for solo and small-team AI-assisted analysis, providing structured analytical reasoning, auditable human-in-the-loop review, and cross-assessment dependency tracking.
 
 > For direct links and official specifications, see [REFERENCES.md](../REFERENCES.md).
 
@@ -21,7 +21,7 @@ Each standard and tool below was built to solve a specific slice of intelligence
 
 Together, these pieces let Ashlar provide machine-checkable SAT outputs, separate AI drafts from blind human review and sign-off, preserve hashed local source snapshots (`snapshot_ref` + SHA-256 `content_hash`), track assumption-level impact across assessments, and load context in compact tiers (`L0`/`L1`/`L2`).
 
-> **Scope & empirical limits:** Structured Analytic Techniques such as Heuer's ACH do not automatically debias an LLM or model base rates. Ashlar treats SAT structures as *inspectable audit scaffolds for humans*—so hypothesis framing, circularity, ties, and individual cell scores can be challenged and overridden instead of staying buried inside fluent prose. Likewise, `team_governance`, STIX 2.1 export (`export-stix`), and `outcome_brier` are opt-in/exploratory hooks illustrating how the local-first data model can integrate with external tooling or scale; Ashlar is not a multi-user governance server.
+> **Scope & empirical limits:** Structured Analytic Techniques such as Heuer's ACH do not automatically debias an LLM or model base rates. Ashlar treats SAT structures as *inspectable audit scaffolds for humans*, so hypothesis framing, circularity, ties, and individual cell scores can be challenged and overridden instead of staying buried inside fluent prose. Likewise, `team_governance`, STIX 2.1 export (`export-stix`), and `outcome_brier` are opt-in/exploratory hooks illustrating how the local-first data model can integrate with external tooling or scale; Ashlar is not a multi-user governance server.
 
 ---
 

@@ -9,7 +9,7 @@
   "key_observations": [
     "UNC6040 executes IT-helpdesk voice phishing (vishing) targeting English-speaking employees at multinational organizations to access corporate Salesforce tenants.",
     "Attacks exploit zero native Salesforce software vulnerabilities; they rely solely on manipulating authorized users into granting OAuth access.",
-    "Under phone guidance, victims authorize malicious 'Connected Apps'—initially modified legitimate Salesforce Data Loader apps (e.g., disguised as 'My Ticket Portal'), later custom-built applications and Python scripts for bulk data exfiltration.",
+    "Under phone guidance, victims authorize malicious 'Connected Apps', initially modified legitimate Salesforce Data Loader apps (e.g., disguised as 'My Ticket Portal'), and later custom-built applications and Python scripts for bulk data exfiltration.",
     "Months after initial UNC6040 data theft, a separately tracked cluster designated UNC6240 contacts victim employees via email or phone demanding Bitcoin payment within a 72-hour window.",
     "UNC6240 consistently claims to represent the 'ShinyHunters' brand, using addresses such as shinycorp@tuta[.]com and shinygroup@tuta[.]com and preparing data leak sites (DLS).",
     "GTIG tracks UNC6040 and UNC6240 as distinct clusters; public reporting does not disclose private operator communications, cryptocurrency flow linkage, or shared command-and-control infrastructure proving whether they are the same team or separate access/extortion partners."

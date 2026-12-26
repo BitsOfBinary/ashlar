@@ -32,7 +32,7 @@ Use when given one or more incoming reports, advisories, blogs, or dossiers, or 
    - Reuse the exact shared `snapshot_ref`/`content_hash`/`captured_at` pointers (never duplicate snapshot files on disk) and relevant locked neutral `evidence[]` items.
    - Map `decision_context.requirement_ids[]`.
    - Run each question's Phase 2 SATs in its own isolated context (parallel subagents when supported, clean sequential checkpoints otherwise).
-   - Wire `links[]` (`depends_on` → `ASM-ID#A#`, `refines`, `supported_by`) only for genuine analytical dependencies—never treat a sibling `ai-candidate` conclusion as independent evidence.
+   - Wire `links[]` (`depends_on` → `ASM-ID#A#`, `refines`, `supported_by`) only for genuine analytical dependencies; never treat a sibling `ai-candidate` conclusion as independent evidence.
    - Run `recalc-ach` (where applicable), `stamp-provenance <file> --auto`, `validate` (or `validate --strict`), and `index --dir <working_dir>`.
    - Present a unified batch summary table (`ID`, `claim.type`, `requirement_ids`, `tier`, `PHIA`, `confidence`, `status`) plus rendered briefs.
 

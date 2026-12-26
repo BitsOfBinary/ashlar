@@ -12,7 +12,7 @@ This document defines *how* human analysts review, govern, and calibrate Ashlar 
 2. **Keep evidence neutral and stop when key evidence is missing.** Phase 1 collects neutral facts (`observation_kind`, platform URIs, optional local snapshots) without tagging items as "supporting" or "contradicting" a conclusion upfront. If Phase 2 finds that the available evidence cannot separate the competing explanations, stop at `status: "collection-gap"` and list what is missing (along with suggested follow-up queries when tools are configured) instead of forcing a guess.
 3. **AI drafts the analysis; humans review and sign off.** AI fills in `judgment.ai_judgment` while keeping raw model scores separate in `judgment.ai_signal`. Only human `reviews[]` entries with documented verification can move an assessment to `endorsed` or `amended`.
 4. **Preserve AI-vs-human differences and version history.** Never overwrite `ai_judgment` or `ai_reasoning`. Routine reviews are logged in `reviews[]`; major updates driven by new intelligence create a new `version` linked through `supersedes`.
-5. **Transparent learning first; targeted blind review when stakes demand it.** This is an explicit **throughput vs. independence tradeoff**: transparent review optimizes speed and learning (at the cost of initial anchoring), whereas strict blind review protects independent judgment (at higher cognitive effort). Ashlar presents clear, source-cited reasoning by default and lets teams opt into `--blind` (or guided blind review in `serve`) on high-stakes, contested, or sampled reviews—matching the mode to the stakes instead of pretending you get both for free.
+5. **Transparent learning first; targeted blind review when stakes demand it.** This is an explicit **throughput vs. independence tradeoff**: transparent review optimizes speed and learning (at the cost of initial anchoring), whereas strict blind review protects independent judgment (at higher cognitive effort). Ashlar presents clear, source-cited reasoning by default and lets teams opt into `--blind` (or guided blind review in `serve`) on high-stakes, contested, or sampled reviews, matching the mode to the stakes instead of pretending you get both for free.
 6. **Track both review patterns and forecast accuracy.** Pair immediate **review and override tracking** (`process_audit`) with long-term **forecast accuracy scoring** (`outcome_brier`), keeping `prevented-by-action` and `indeterminate` outcomes out of the accuracy score so they do not skew results.
 
 ---
@@ -23,7 +23,7 @@ Every assessment JSON has a `status` field tracking where it sits in its lifecyc
 
 ```mermaid
 flowchart TD
-    subgraph S1 ["1. Starting States — New Record"]
+    subgraph S1 ["1. Starting States - New Record"]
         CG["collection-gap<br>Evidence cannot decide yet"]
         AIC["ai-candidate<br>AI draft ready for review"]
         HA["human-authored<br>Written directly by an analyst"]

@@ -73,7 +73,7 @@ class TestBlindAndNeutral(unittest.TestCase):
         p_gap = EXAMPLES_DIR / "unc6040-unc6240-handoff-gap.json"
         gap_md = cti_assess.render_markdown(cti_assess.load_record(p_gap), p_gap)
         self.assertNotIn("`None`", gap_md)
-        self.assertIn("— (halted)", gap_md)
+        self.assertIn("- (halted)", gap_md)
 
     def test_consumer_brief_trims_internal_metadata_and_populates_qoi(self) -> None:
         p_ach = EXAMPLES_DIR / "unc6201-grimbolt-attribution.json"

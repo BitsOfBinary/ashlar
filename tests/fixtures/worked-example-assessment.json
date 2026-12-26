@@ -61,7 +61,7 @@
       "source_ref": "https://forum-mirror.example/thread/88412",
       "observation_kind": "human-reporting",
       "summary": "Unverified forum repost referencing 'manufacturing RMM access' for sale using wording echoing E1.",
-      "excerpt": "New bundle available — same playbook described in recent vendor blog.",
+      "excerpt": "New bundle available; same playbook described in recent vendor blog.",
       "verified_by_human": true,
       "source_grading": {
         "simple_grade": "unverified",
@@ -102,7 +102,7 @@
     "ai_signal": {
       "salience": 0.87,
       "raw_score": 0.81,
-      "scale_note": "Original AI pipeline cluster salience score (pre-review) — NOT analytic confidence."
+      "scale_note": "Original AI pipeline cluster salience score (pre-review); NOT analytic confidence."
     },
     "calibration": {
       "outcome": null,

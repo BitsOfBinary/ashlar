@@ -11,7 +11,7 @@
   ],
   "claim": {
     "type": "triage-signal",
-    "title": "ClickFix Social-Engineering Overview — Routine Triage",
+    "title": "ClickFix Social-Engineering Overview - Routine Triage",
     "statement": "Microsoft's August 2025 ClickFix overview documents established user-executed LOLBin lures rather than novel evasion requiring an out-of-band detection sprint.",
     "narrative": "Microsoft's overview describes fake CAPTCHA and error dialogs directing users to paste commands into Win+R, terminal windows, mshta, or PowerShell across commodity infostealer and RAT campaigns [E1]. Because execution relies on user-initiated built-in OS tools rather than a novel OS zero-day, routine behavioral rule verification fits better than an emergency sprint, though single-vendor OSINT and unverified local EDR coverage keep confidence low [E1].",
     "scope": "Enterprise Windows endpoint fleet (routine DE/SOC triage)",

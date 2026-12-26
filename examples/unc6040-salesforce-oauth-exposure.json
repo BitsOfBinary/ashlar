@@ -13,7 +13,7 @@
   "claim": {
     "type": "exposure",
     "statement": "Connected App OAuth allow-listing and Data Loader IP/session controls outperform patch-waiting on UNC6040.",
-    "narrative": "GTIG reports that UNC6040 uses IT-helpdesk vishing to trick employees into authorizing malicious Salesforce OAuth Connected Apps—initially modified Data Loader apps and later custom exfiltration tools [E1]—without exploiting native Salesforce software flaws [E2]. Because default Salesforce tenants permit user-approved Connected App OAuth flows unless explicitly restricted by administrators [E3], waiting for software patches leaves the observed social-engineering entry vector open. Prioritizing Connected App allow-listing and Data Loader IP/session limits directly addresses this exposure independently of unresolved UNC6040-to-UNC6240 clustering, though single-vendor GTIG reporting and unverified local tenant configuration keep confidence low.",
+    "narrative": "GTIG reports that UNC6040 uses IT-helpdesk vishing to trick employees into authorizing malicious Salesforce OAuth Connected Apps (initially modified Data Loader apps and later custom exfiltration tools [E1]) without exploiting native Salesforce software flaws [E2]. Because default Salesforce tenants permit user-approved Connected App OAuth flows unless explicitly restricted by administrators [E3], waiting for software patches leaves the observed social-engineering entry vector open. Prioritizing Connected App allow-listing and Data Loader IP/session limits directly addresses this exposure independently of unresolved UNC6040-to-UNC6240 clustering, though single-vendor GTIG reporting and unverified local tenant configuration keep confidence low.",
     "scope": "Enterprise Salesforce SaaS Connected App OAuth and Data Loader hardening",
     "timeframe": "2026-Q1 to 2026-Q2",
     "question": "Should enterprise Salesforce administrators prioritize Connected App OAuth allow-listing and Data Loader IP/session restrictions over waiting for Salesforce software patches to mitigate UNC6040-style vishing intrusions?"
@@ -40,7 +40,7 @@
       "observation_kind": "osint-report",
       "source_group": "GTIG",
       "snapshot_ref": "snapshots/ASM-2026-004-E1.json",
-      "content_hash": "sha256:766f981ab0c6db63f6edab9b85f0adc6a77e96632ad83163ea79e46f740c4a8d",
+      "content_hash": "sha256:957e7ac03e7687488fc428708f3b7919484cd8dc6532a1d93ad4ca04c4126210",
       "captured_at": "2026-01-15T10:15:00Z",
       "verified_by_human": false,
       "source_grading": {
@@ -62,7 +62,7 @@
       "observation_kind": "osint-report",
       "source_group": "GTIG",
       "snapshot_ref": "snapshots/ASM-2026-004-E1.json",
-      "content_hash": "sha256:766f981ab0c6db63f6edab9b85f0adc6a77e96632ad83163ea79e46f740c4a8d",
+      "content_hash": "sha256:957e7ac03e7687488fc428708f3b7919484cd8dc6532a1d93ad4ca04c4126210",
       "captured_at": "2026-01-15T10:15:00Z",
       "verified_by_human": false,
       "source_grading": {

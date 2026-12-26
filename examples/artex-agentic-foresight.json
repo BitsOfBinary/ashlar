@@ -40,7 +40,7 @@
       "observation_kind": "osint-report",
       "summary": "ARTEX, a Go-based agentic offensive framework released open-source in July 2026 (later restricted), autonomously chains tools and reached ~2,900 sign-ins/min across 2,250+ cloud tenants.",
       "snapshot_ref": "snapshots/ASM-2026-005-E1.json",
-      "content_hash": "sha256:5ffdb6f8f53e1caa3b8334b57abaa6da707e7fd25a381c2d71d4f28a36e645c8",
+      "content_hash": "sha256:24a14a348657740ecd4d5c6fdc0c4e4eaaa70ccf13c72c3b54fecae8c6bc0026",
       "captured_at": "2026-10-23T08:45:00Z",
       "verified_by_human": false,
       "source_grading": {

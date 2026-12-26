@@ -70,7 +70,7 @@
       "observation_kind": "osint-report",
       "source_group": "GTIG",
       "snapshot_ref": "snapshots/ASM-2026-004-E1.json",
-      "content_hash": "sha256:766f981ab0c6db63f6edab9b85f0adc6a77e96632ad83163ea79e46f740c4a8d",
+      "content_hash": "sha256:957e7ac03e7687488fc428708f3b7919484cd8dc6532a1d93ad4ca04c4126210",
       "captured_at": "2026-01-15T10:15:00Z",
       "verified_by_human": false,
       "source_grading": {

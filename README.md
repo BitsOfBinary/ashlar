@@ -1,4 +1,4 @@
-# Ashlar: Human-Anchored AI-Assisted CTI Assessments
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="assets/ashlar-icon-dark.svg" /><img src="assets/ashlar-icon.svg" alt="" width="28" height="28" align="absmiddle" /></picture> Ashlar: Human-Anchored AI-Assisted CTI Assessments</h1>
 
 > **ash·lar** *(noun)*: Finely dressed, squared masonry stone cut to fit together into load-bearing structures rather than piled as rough rubble. In CTI, Ashlar turns raw intelligence fragments and AI prose into uniform, interlocking, human-verified assessment blocks built to support real decisions.
 

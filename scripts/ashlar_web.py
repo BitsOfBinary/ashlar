@@ -1915,6 +1915,7 @@ _SPA_HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 __ASHLAR_META_CSP__
 <title>Ashlar - CTI Review Workbench</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke-width%3D'1.75'%20stroke-linecap%3D'butt'%20stroke-linejoin%3D'miter'%20stroke-miterlimit%3D'3'%3E%3Cstyle%3Eg%7Bstroke%3A%23111827%7D%40media(prefers-color-scheme%3Adark)%7Bg%7Bstroke%3A%23f3f4f6%7D%7D%3C%2Fstyle%3E%3Cg%3E%3Cpolygon%20points%3D'3%2C8.5%2017%2C2.5%2021%2C4.5%2021%2C15%207%2C21%203%2C19'%2F%3E%3Cpolyline%20points%3D'3%2C8.5%207%2C10.5%2021%2C4.5'%2F%3E%3Cline%20x1%3D'7'%20y1%3D'10.5'%20x2%3D'7'%20y2%3D'21'%2F%3E%3Cpolyline%20points%3D'3%2C12%207%2C14%2021%2C8'%2F%3E%3Cpolyline%20points%3D'3%2C15.5%207%2C17.5%2021%2C11.5'%2F%3E%3Cpolyline%20points%3D'10%2C5.5%2014%2C7.5%2014%2C11'%2F%3E%3Cline%20x1%3D'10.5'%20y1%3D'12.5'%20x2%3D'10.5'%20y2%3D'16'%2F%3E%3Cline%20x1%3D'17.5'%20y1%3D'9.5'%20x2%3D'17.5'%20y2%3D'13'%2F%3E%3Cline%20x1%3D'14'%20y1%3D'14.5'%20x2%3D'14'%20y2%3D'18'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" />
 <style>
   :root {
     --bg: #f6f7f9;
@@ -2352,7 +2353,20 @@ __ASHLAR_META_CSP__
     <div class="topbar-left">
       <div class="row" style="gap:8px; flex-wrap:nowrap;">
         <button id="btnQueue" class="secondary" aria-expanded="true" aria-controls="queueRail" data-action="toggle-queue">Queue</button>
-        <strong style="font-size:15px; letter-spacing:-0.01em;">Ashlar</strong>
+        <span style="display:inline-flex; align-items:center; gap:6px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="3" aria-hidden="true" style="flex-shrink:0;">
+            <polygon points="3,8.5 17,2.5 21,4.5 21,15 7,21 3,19" />
+            <polyline points="3,8.5 7,10.5 21,4.5" />
+            <line x1="7" y1="10.5" x2="7" y2="21" />
+            <polyline points="3,12 7,14 21,8" />
+            <polyline points="3,15.5 7,17.5 21,11.5" />
+            <polyline points="10,5.5 14,7.5 14,11" />
+            <line x1="10.5" y1="12.5" x2="10.5" y2="16" />
+            <line x1="17.5" y1="9.5" x2="17.5" y2="13" />
+            <line x1="14" y1="14.5" x2="14" y2="18" />
+          </svg>
+          <strong style="font-size:15px; letter-spacing:-0.01em;">Ashlar</strong>
+        </span>
       </div>
       <span id="envBadge" class="pill"></span>
     </div>

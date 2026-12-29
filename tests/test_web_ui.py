@@ -1115,7 +1115,7 @@ const assert = require('assert');
 function trunc(v, m) { const s = String(v ?? ''); return s.length > m ? s.slice(0, m - 1) + '…' : s; }
 function plainPhia(id) { return id || 'Not assigned'; }
 """
-        for fname in ("quoteArg", "parseTargetToken", "localBlast", "computeBlindAgreement", "shouldShowEvidenceChecks", "shouldShowKacChecks"):
+        for fname in ("quoteArg", "parseTargetToken", "localBlast", "favorsAlternativePath", "resolveDecisionActions", "computeBlindAgreement", "shouldShowEvidenceChecks", "shouldShowKacChecks"):
             m_fn = re.search(rf"(function {fname}\([\s\S]*?\n  \}})", main_js)
             self.assertIsNotNone(m_fn, f"Could not extract {fname}")
             assert m_fn is not None
@@ -1195,6 +1195,52 @@ const cmp = computeBlindAgreement(
   { blindChoice: "path-0", blindChoiceSkipLikelihood: false, blindPhia: "realistic-possibility", blindConf: "moderate" }
 );
 assert.strictEqual(cmp.badge, "Divergent");
+
+// 3b) resolveDecisionActions & computeBlindAgreement flip to if_alternative_holds on falsified/negative calls
+const sampleDc = {
+  if_leading_holds: "Interrupt sprint for emergency detections.",
+  if_alternative_holds: "Keep current sprint intact and monitor.",
+};
+const falsifiedAct = resolveDecisionActions(sampleDc, false, "remote-chance", "falsified");
+assert.strictEqual(falsifiedAct.primaryActLabel, "Recommended action");
+assert.strictEqual(falsifiedAct.primaryActText, sampleDc.if_alternative_holds);
+assert.strictEqual(falsifiedAct.secondarySummary, "If claim holds");
+assert.deepStrictEqual(falsifiedAct.extraRows, [{ label: "If claim holds", text: sampleDc.if_leading_holds }]);
+
+const unlikelyAct = resolveDecisionActions(sampleDc, false, "unlikely", null);
+assert.strictEqual(unlikelyAct.primaryActText, sampleDc.if_alternative_holds);
+assert.strictEqual(unlikelyAct.secondarySummary, "If claim holds");
+
+const likelyAct = resolveDecisionActions(sampleDc, false, "likely", null);
+assert.strictEqual(likelyAct.primaryActText, sampleDc.if_leading_holds);
+assert.strictEqual(likelyAct.secondarySummary, "If alternative holds");
+
+const rpAct = resolveDecisionActions(sampleDc, false, "realistic-possibility", null);
+assert.strictEqual(rpAct.primaryActText, sampleDc.if_leading_holds);
+assert.strictEqual(rpAct.secondarySummary, "If alternative holds");
+
+const gapAct = resolveDecisionActions(
+  { ...sampleDc, interim_posture: "Allow-list OAuth apps while collecting pivots." },
+  true,
+  null,
+  null
+);
+assert.strictEqual(gapAct.primaryActLabel, "Safe interim action");
+assert.strictEqual(gapAct.primaryActText, "Allow-list OAuth apps while collecting pivots.");
+
+const negAligned = computeBlindAgreement(
+  { judgment: { ai_judgment: { estimative_probability: "unlikely", analytic_confidence: "low" } }, decision_context: sampleDc, sat_artifacts: [] },
+  { status: "ai-candidate", blind_path_map: { leading_index: 0, alternative_index: 1 } },
+  { blindChoice: "path-1", blindChoiceSkipLikelihood: false, blindPhia: "unlikely", blindConf: "low" }
+);
+assert.strictEqual(negAligned.badge, "Aligned");
+
+const negDivergent = computeBlindAgreement(
+  { judgment: { ai_judgment: { estimative_probability: "unlikely", analytic_confidence: "low" } }, decision_context: sampleDc, sat_artifacts: [] },
+  { status: "ai-candidate", blind_path_map: { leading_index: 0, alternative_index: 1 } },
+  { blindChoice: "path-0", blindChoiceSkipLikelihood: false, blindPhia: "unlikely", blindConf: "low" }
+);
+assert.strictEqual(negDivergent.badge, "Divergent");
 
 // 4) shouldShowEvidenceChecks / shouldShowKacChecks enforce Option A visibility rules
 const activeMeta = { is_terminal: false };

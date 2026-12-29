@@ -4221,6 +4221,39 @@ __ASHLAR_STATIC_BUNDLE_TAG__
     return parts.join(" ");
   }
 
+  function favorsAlternativePath(prob, outcome) {
+    if (outcome === "falsified") return true;
+    if (outcome === "confirmed") return false;
+    return prob === "remote-chance" || prob === "highly-unlikely" || prob === "unlikely";
+  }
+
+  function resolveDecisionActions(dc, isGap, prob, outcome) {
+    const useAltPrimary = !isGap && favorsAlternativePath(prob, outcome) && Boolean(dc && dc.if_alternative_holds);
+    const primaryActLabel = (isGap && dc && dc.interim_posture)
+      ? "Safe interim action"
+      : (!useAltPrimary && dc && dc.interim_posture && !dc.if_leading_holds ? "Safe interim action" : "Recommended action");
+    const primaryActText = (isGap && dc && dc.interim_posture)
+      ? dc.interim_posture
+      : (useAltPrimary ? dc.if_alternative_holds : ((dc && dc.if_leading_holds) || (dc && dc.interim_posture) || ""));
+    const extraRows = [];
+    if (dc && dc.interim_posture && !isGap && (useAltPrimary || dc.if_leading_holds)) {
+      extraRows.push({ label: "Interim posture", text: dc.interim_posture });
+    } else if (dc && dc.interim_posture && dc.if_leading_holds && isGap) {
+      extraRows.push({ label: "If leading path holds", text: dc.if_leading_holds });
+    }
+    if (useAltPrimary) {
+      if (dc && dc.if_leading_holds) {
+        extraRows.push({ label: "If claim holds", text: dc.if_leading_holds });
+      }
+    } else if (dc && dc.if_alternative_holds) {
+      extraRows.push({ label: "If alternative holds", text: dc.if_alternative_holds });
+    }
+    const secondarySummary = useAltPrimary
+      ? ((dc && dc.if_leading_holds) ? "If claim holds" : "Additional posture details")
+      : ((dc && dc.if_alternative_holds) ? "If alternative holds" : "Additional posture details");
+    return { primaryActLabel, primaryActText, extraRows, secondarySummary };
+  }
+
   function computeBlindAgreement(rec, meta, st) {
     const j = rec.judgment || {};
     const aiJ = j.ai_judgment || j.effective_judgment || {};
@@ -4268,9 +4301,12 @@ __ASHLAR_STATIC_BUNDLE_TAG__
         }
       } else if (meta.blind_path_map && typeof meta.blind_path_map.leading_index === "number" && /^path-[01]$/.test(st.blindChoice || "")) {
         const pickedIdx = Number(st.blindChoice.split("-")[1]);
-        const leadLetter = meta.blind_path_map.leading_index === 0 ? "Decision Path A" : "Decision Path B";
-        aiSummaryLabel = `${leadLetter}: ${trunc(dc.if_leading_holds || "", 90)}`;
-        optionMatch = pickedIdx === meta.blind_path_map.leading_index;
+        const useAlt = favorsAlternativePath(aiPhia, null) && typeof meta.blind_path_map.alternative_index === "number" && Boolean(dc.if_alternative_holds);
+        const targetIdx = useAlt ? meta.blind_path_map.alternative_index : meta.blind_path_map.leading_index;
+        const targetText = useAlt ? dc.if_alternative_holds : (dc.if_leading_holds || "");
+        const targetLetter = targetIdx === 0 ? "Decision Path A" : "Decision Path B";
+        aiSummaryLabel = `${targetLetter}: ${trunc(targetText, 90)}`;
+        optionMatch = pickedIdx === targetIdx;
       } else if (st.blindChoice === "halt") {
         optionMatch = false;
       }
@@ -4750,24 +4786,15 @@ __ASHLAR_STATIC_BUNDLE_TAG__
           ${heroRiskPills.join("")}
         </div>`;
 
-      const primaryActLabel = (isGap && dc.interim_posture) ? "Safe interim action" : (dc.interim_posture && !dc.if_leading_holds ? "Safe interim action" : "Recommended action");
-      const primaryActText = (isGap && dc.interim_posture) ? dc.interim_posture : (dc.if_leading_holds || dc.interim_posture || "");
-      const extraActBits = [];
-      if (dc.interim_posture && dc.if_leading_holds && !isGap) {
-        extraActBits.push(`<div><strong>Interim posture:</strong> ${esc(dc.interim_posture)}</div>`);
-      } else if (dc.interim_posture && dc.if_leading_holds && isGap) {
-        extraActBits.push(`<div><strong>If leading path holds:</strong> ${esc(dc.if_leading_holds)}</div>`);
-      }
-      if (dc.if_alternative_holds) {
-        extraActBits.push(`<div style="margin-top:${extraActBits.length ? "4px" : "0"};"><strong>If alternative holds:</strong> ${esc(dc.if_alternative_holds)}</div>`);
-      }
-      if (primaryActText || extraActBits.length) {
+      const act = resolveDecisionActions(dc, isGap, effJ.estimative_probability, cal.outcome);
+      if (act.primaryActText || act.extraRows.length) {
         html += `<div class="card-divider">`;
-        if (primaryActText) {
-          html += `<div class="small muted" style="font-weight:600; margin-bottom:2px;">${esc(primaryActLabel)}</div><div>${esc(primaryActText)}</div>`;
+        if (act.primaryActText) {
+          html += `<div class="small muted" style="font-weight:600; margin-bottom:2px;">${esc(act.primaryActLabel)}</div><div>${esc(act.primaryActText)}</div>`;
         }
-        if (extraActBits.length) {
-          html += `<details class="inline-more"><summary>${dc.if_alternative_holds ? "If alternative holds" : "Additional posture details"}</summary><div class="inline-more-body small muted">${extraActBits.join("")}</div></details>`;
+        if (act.extraRows.length) {
+          const extraHtml = act.extraRows.map((r, i) => `<div${i > 0 ? ' style="margin-top:4px;"' : ""}><strong>${esc(r.label)}:</strong> ${esc(r.text)}</div>`).join("");
+          html += `<details class="inline-more"><summary>${esc(act.secondarySummary)}</summary><div class="inline-more-body small muted">${extraHtml}</div></details>`;
         }
         html += `</div>`;
       }

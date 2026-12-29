@@ -26,8 +26,8 @@
     ],
     "decision_at_stake": "Decide whether to interrupt the current SOC/detection-engineering sprint for emergency PromptLock detections and endpoint hunts versus keeping backlog priority with lightweight monitoring.",
     "decision_differential": "moderate",
-    "if_leading_holds": "If PoC/non-active campaign holds: keep current sprint intact, add lightweight Ollama/SPECK signpost monitoring, and await independent telemetry before escalating.",
-    "if_alternative_holds": "If active campaign confirmed: interrupt sprint to deploy cross-platform Golang/Lua/Ollama detections, run targeted endpoint hunts, and brief IR leadership."
+    "if_leading_holds": "If active campaign confirmed: interrupt sprint to deploy cross-platform Golang/Lua/Ollama detections, run targeted endpoint hunts, and brief IR leadership.",
+    "if_alternative_holds": "If PoC/non-active campaign holds: keep current sprint intact, add lightweight Ollama/SPECK signpost monitoring, and await independent telemetry before escalating."
   },
   "evidence": [
     {

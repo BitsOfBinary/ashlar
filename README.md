@@ -88,6 +88,27 @@ Run `python scripts/cti_assess.py --help` for the full command list (including `
 
 Ashlar renders a **transparent brief** by default so analysts can read, learn, and weigh in quickly, or run `serve --dir examples --open` to inspect drafts in the interactive local workbench. When stakes are high or a call is contested, switch on `--blind` to hide AI conclusions and scores until you form an independent judgment first.
 
+![Ashlar local web workbench showing the transparent review view for ASM-2026-001 v2, including the human amendment diff and verified outcome](assets/ashlar-promptlock-amended-dark.png)
+
+*Transparent review view for `ASM-2026-001` v2 in the local web workbench: the verdict, evidence citations, verified outcome, and original AI call stay visible alongside the human amendment.*
+
+<details>
+<summary><strong>More workbench views (strict blind review, ACH matrix, and dependency graph)</strong></summary>
+
+![Ashlar local web workbench in strict blind review mode for ASM-2026-002, hiding the AI verdict and randomizing decision paths](assets/ashlar-blind-review-dark.png)
+
+*Strict blind review mode for `ASM-2026-002`: AI conclusions are hidden, decision paths are randomized, and at least one source must be spot-checked before revealing the AI draft.*
+
+![Ashlar ACH hypotheses and evidence matrix for ASM-2026-002 showing the 0-0 tie between H1 and H2](assets/ashlar-ach-matrix-dark.png)
+
+*ACH matrix for `ASM-2026-002`: surfaces the exact `0`–`0` tie between `H1` and `H2` alongside single-vendor (`grp:gtig-mandiant`) tags.*
+
+![Ashlar dependency graph tracing assumption ASM-2026-002#A3 to downstream assessment ASM-2026-003](assets/ashlar-graph-blast-radius-dark.png)
+
+*Dependency graph and impact panel tracing assumption `ASM-2026-002#A3` to downstream hunt prioritisation assessment `ASM-2026-003`.*
+
+</details>
+
 Excerpt from `python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --consumer`:
 
 ```markdown
@@ -214,6 +235,8 @@ For the 10 composable SAT skills in `.agents/skills/`, the 4-phase adaptive pipe
 | [examples/](examples/) | Real-world Tier 1–3 example assessments, snapshots, workpapers, and [worked-example-assessment.md](examples/worked-example-assessment.md) |
 | [tests/](tests/) | Automated test suite and fixtures covering schema rules, snapshots, blind rendering, ACH sensitivity, and calibration |
 | [REFERENCES.md](REFERENCES.md) | Primary sources and specifications for referenced intelligence and data standards |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting instructions, security model, and trust boundaries |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Local dev setup, verification checklist, and repository invariants for contributors |
 
 ---
 

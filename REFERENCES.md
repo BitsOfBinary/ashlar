@@ -42,7 +42,7 @@ Primary sources, official specifications, and practical primers for every existi
 - **What it is:** Structured Analytic Techniques for externalising assumptions (`KAC`), separating event time from reporting lag (`Chronologies & Timelines`), evaluating denial/deception (`MOM`, `POP`, `MOSES`, `EVE`), testing competing hypotheses via inconsistency and sensitivity (`ACH`), and red-teaming leading judgments (`Devil's Advocacy`).
 - **What we use / check:** `kac`, `chronology`, `deception-check`, `ach` (including `sensitivity` diagnostics and circularity zero-weighting), `devils-advocacy`, and `indicators-signposts`.
 - **Reading:**
-  - CIA *A Tradecraft Primer: Structured Analytic Techniques for Improving Intelligence Analysis* (free): https://www.cia.gov/resources/csi/books-monographs/a-tradecraft-primer-structured-analytic-techniques-for-improving-intelligence-analysis/
+  - CIA *A Tradecraft Primer: Structured Analytic Techniques for Improving Intelligence Analysis* (free): https://www.cia.gov/resources/csi/books-monographs/a-tradecraft-primer/
   - Richards J. Heuer, Jr., *Psychology of Intelligence Analysis* (free CIA publication; Chapter 8 covers ACH): https://www.cia.gov/resources/csi/books-monographs/psychology-of-intelligence-analysis/
   - Book reference: Richards J. Heuer, Jr. & Randolph H. Pherson, *Structured Analytic Techniques for Intelligence Analysis* (3rd ed., CQ Press, 2020).
 

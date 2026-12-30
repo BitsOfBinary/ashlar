@@ -1,5 +1,7 @@
 <h1><picture><source media="(prefers-color-scheme: dark)" srcset="assets/ashlar-icon-dark.svg" /><img src="assets/ashlar-icon.svg" alt="" width="28" height="28" align="absmiddle" /></picture> Ashlar: Human-Anchored AI-Assisted CTI Assessments</h1>
 
+[![CI](https://github.com/BitsOfBinary/ashlar/actions/workflows/ci.yml/badge.svg)](https://github.com/BitsOfBinary/ashlar/actions/workflows/ci.yml) [![License: MIT-0](https://img.shields.io/badge/License-MIT--0-blue.svg)](LICENSE) [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
+
 > **ash·lar** *(noun)*: Finely dressed, squared masonry stone cut to fit together into load-bearing structures rather than piled as rough rubble. In CTI, Ashlar turns raw intelligence fragments and AI prose into uniform, interlocking, human-verified assessment blocks built to support real decisions.
 
 Ashlar is an open, local-first, zero-server workflow for AI-assisted Cyber Threat Intelligence (CTI) assessments. It turns raw reporting into structured, evidence-cited briefs with deterministic scoring, explicit collection-gap stops, and auditable human sign-off.

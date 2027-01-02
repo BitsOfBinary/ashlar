@@ -853,6 +853,10 @@
         "input_refs": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "formal_workpaper_ref": {
+          "$ref": "#/$defs/relativeRef",
+          "description": "Optional relative path to plain-text Epistemic (.epi) formal reasoning workpaper verified against this assessment."
         }
       }
     },

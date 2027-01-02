@@ -383,6 +383,7 @@ def build_ui_assessment_payload(
         prov = rec.get("provenance")
         if isinstance(prov, dict):
             prov.pop("routing_rationale", None)
+            prov.pop("formal_workpaper_ref", None)
             if is_strict:
                 prov.pop("skill_chain", None)
                 prov.pop("model", None)
@@ -545,6 +546,7 @@ def build_ui_assessment_payload(
         prov = rec.get("provenance")
         if isinstance(prov, dict):
             prov.pop("routing_rationale", None)
+            prov.pop("formal_workpaper_ref", None)
         rec["sat_artifacts"] = [
             art
             for art in (rec.get("sat_artifacts") or [])
@@ -5590,6 +5592,7 @@ __ASHLAR_STATIC_BUNDLE_TAG__
       <div class="mono small">${esc(provLine.join(" \u00b7 "))}</div>
       ${(Array.isArray(prov.skill_chain) && prov.skill_chain.length) ? `<div class="muted small" style="margin-top:4px;"><strong>Skills:</strong> <span class="mono">${esc(prov.skill_chain.join(", "))}</span></div>` : ""}
       ${prov.prompt_or_workflow_ref ? `<div class="muted small" style="margin-top:3px;"><strong>Workflow:</strong> <span class="mono">${esc(prov.prompt_or_workflow_ref)}</span>${prov.prompt_template_hash ? ` (${esc(prov.prompt_template_hash)})` : ""}</div>` : ""}
+      ${(!isBlind && prov.formal_workpaper_ref) ? `<div class="muted small" style="margin-top:3px;"><strong>Formal workpaper:</strong> <span class="mono">${esc(prov.formal_workpaper_ref)}</span></div>` : ""}
       ${prov.routing_rationale ? `<div class="muted small" style="margin-top:4px;"><strong>Routing:</strong> ${esc(prov.routing_rationale)}</div>` : ""}
     </div>`;
 

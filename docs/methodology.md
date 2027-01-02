@@ -150,6 +150,7 @@ By default, present `python scripts/cti_assess.py render <file>` (or `--consumer
 | `collection_gaps[].resolves` cluster-diamond enums | Masked (`[masked-hypothesis]`) | Visible | Visible |
 | `links[]` directional relationships & notes | Masked (`[linked]`, notes hidden) | Visible | Visible |
 | `provenance.skill_chain`, `model`, `reasoning_effort`, `model_source`, `execution_mode` | Hidden | Visible | Visible |
+| `provenance.formal_workpaper_ref` | Hidden | Hidden | Visible (omitted in `--consumer`) |
 
 *(Standalone `challenges` critiques containing only `devils-advocacy` remain visible in `--blind` mode.)*
 

@@ -1,0 +1,65 @@
+// Standard CTI tradecraft prelude for the epistemic (.epi) verification language.
+// Declares UK PHIA probability bands, NATO Admiralty grades, FIRST TLP 2.0 lattice,
+// dissemination clearance ceilings, and Ashlar analytic confidence policies.
+
+band_scale PHIA {
+  remote_chance         = (0.00, 0.05]
+  highly_unlikely       = [0.10, 0.20]
+  unlikely              = [0.25, 0.35]
+  realistic_possibility = [0.40, 0.50)
+  likely                = [0.55, 0.75]
+  highly_likely         = [0.80, 0.90]
+  almost_certain        = [0.95, 1.00)
+}
+
+lattice Confidence {
+  low < moderate < high
+}
+
+lattice Fragility {
+  low < medium < high
+}
+
+grade_scale Admiralty {
+  A1, A2, A3, A4, A5, A6,
+  B1, B2, B3, B4, B5, B6,
+  C1, C2, C3, C4, C5, C6,
+  D1, D2, D3, D4, D5, D6,
+  E1, E2, E3, E4, E5, E6,
+  F1, F2, F3, F4, F5, F6
+}
+
+lattice TLP {
+  CLEAR < GREEN < AMBER < AMBER_STRICT < RED
+}
+
+clearance_map Clearance on TLP {
+  internal_draft            -> RED
+  team_internal             -> RED
+  org_wide                  -> AMBER_STRICT
+  tlp_red                   -> RED
+  external_tlp_clear        -> CLEAR        (external_only: true)
+  external_tlp_green        -> GREEN        (external_only: true)
+  external_tlp_amber        -> AMBER        (external_only: true)
+  external_tlp_amber_strict -> AMBER_STRICT (external_only: true)
+}
+
+policy circular_non_diagnostic: circular_diagnostic_forbidden ()
+
+policy single_source_ceiling: max_independent_groups_ceiling (
+  lattice: Confidence,
+  max_groups: 1,
+  max_level: low,
+  exempt_first_party: true,
+  waiver_flag: "corroboration_gap_documented",
+  waiver_level: moderate
+)
+
+policy unverified_high_fragility_ceiling: high_fragility_unverified_ceiling (
+  lattice: Confidence,
+  fragility_lattice: Fragility,
+  fragility_at_least: high,
+  max_level: moderate
+)
+
+policy no_invalidated_assumptions: invalidated_assumption_forbidden ()

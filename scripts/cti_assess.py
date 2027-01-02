@@ -1823,6 +1823,7 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
                 "skill_chain",
                 "routing_rationale",
                 "input_refs",
+                "formal_workpaper_ref",
             },
             "provenance", path, errors,
         )
@@ -1835,6 +1836,7 @@ def _stdlib_schema_check(data: dict[str, Any], path: Path) -> list[str]:
         _stdlib_check_str(prov, "prompt_or_workflow_ref", "provenance", path, errors, nullable=True)
         _stdlib_check_str(prov, "prompt_template_hash", "provenance", path, errors, nullable=True, pattern=SHA256_HEX_PATTERN)
         _stdlib_check_str(prov, "routing_rationale", "provenance", path, errors, nullable=True, max_len=500)
+        _stdlib_check_str(prov, "formal_workpaper_ref", "provenance", path, errors, nullable=True, pattern=RELATIVE_REF_PATTERN)
         _stdlib_check_str_list(prov, "skill_chain", "provenance", path, errors, enum=VALID_SKILL_CHAIN)
         _stdlib_check_str_list(prov, "input_refs", "provenance", path, errors)
 
@@ -3060,6 +3062,7 @@ def validate_record(
     schema_path: Path = DEFAULT_SCHEMA_PATH,
     ach_wp_overrides: dict[Path, list[dict[str, Any]]] | None = None,
     strict: bool = False,
+    epi_wp_overrides: dict[Path, str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Validate one assessment record. Returns (errors, warnings)."""
     errors: list[str] = []
@@ -3406,6 +3409,20 @@ def validate_record(
             )
 
     _validate_reviews(data, path, ev_ids, sat_info, tg, errors, warnings)
+    prov_for_epi = data.get("provenance")
+    if isinstance(prov_for_epi, dict):
+        fwp_ref = prov_for_epi.get("formal_workpaper_ref")
+        if isinstance(fwp_ref, str) and fwp_ref:
+            import ashlar_epistemic
+
+            f_errs, f_warns, _ = ashlar_epistemic.verify_assessment_formal(
+                data,
+                path,
+                epi_wp_overrides=epi_wp_overrides,
+                allow_auto_lower=False,
+            )
+            errors.extend(f_errs)
+            warnings.extend(f_warns)
     return errors, warnings
 
 
@@ -3446,6 +3463,10 @@ def _strip_neutral_fields(proj: dict[str, Any]) -> None:
         prov.pop("reasoning_effort", None)
         prov.pop("model_source", None)
         prov.pop("execution_mode", None)
+        prov.pop("formal_workpaper_ref", None)
+        prov.pop("_hydrated_formal_workpaper", None)
+        prov.pop("_hydrated_formal_workpaper_same_as", None)
+        prov.pop("_formal_workpaper_untrusted_data", None)
     dec_ctx = proj.get("decision_context")
     if isinstance(dec_ctx, dict):
         dec_ctx.pop("if_leading_holds", None)
@@ -3774,6 +3795,29 @@ def build_l2_projection(
                     ev["_snapshot_truncated"] = True
                     ev["_snapshot_total_bytes"] = snap_total
                 seen_snapshots[snap_key] = ev.get("id") or snap_ref
+    prov_proj = proj.get("provenance")
+    if not neutral and isinstance(prov_proj, dict):
+        fwp_ref = prov_proj.get("formal_workpaper_ref")
+        if isinstance(fwp_ref, str) and fwp_ref:
+            fwp_path = resolve_workpaper_path(anchor_path, fwp_ref)
+            if not fwp_path.is_file():
+                if verify_hashes:
+                    raise FileNotFoundError(
+                        f"{assessment_path}: Referenced formal workpaper not found: {fwp_ref}"
+                    )
+                prov_proj["_formal_workpaper_missing"] = True
+            else:
+                fwp_key = str(fwp_path)
+                if fwp_key in seen_workpapers:
+                    prov_proj["_hydrated_formal_workpaper_same_as"] = seen_workpapers[fwp_key]
+                else:
+                    fwp_content, fwp_trunc, fwp_total = _load_workpaper(fwp_path, max_bytes=max_snapshot_bytes)
+                    prov_proj["_hydrated_formal_workpaper"] = fwp_content
+                    prov_proj["_formal_workpaper_untrusted_data"] = True
+                    if fwp_trunc:
+                        prov_proj["_formal_workpaper_truncated"] = True
+                        prov_proj["_formal_workpaper_total_bytes"] = fwp_total
+                    seen_workpapers[fwp_key] = fwp_ref
     if neutral:
         _strip_neutral_fields(proj)
     return proj
@@ -5351,6 +5395,27 @@ def supersede_record(
                 art["leading_hypothesis_id"] = leading
                 art["sensitivity"] = compute_ach_sensitivity(hyps, clean_rows)
 
+    # Clone formal epistemic (.epi) workpaper to v+1 path when attached
+    cloned_text_wps: list[tuple[Path, str]] = []
+    epi_overrides: dict[Path, str] = {}
+    if isinstance(new_prov, dict):
+        old_fwp_ref = new_prov.get("formal_workpaper_ref")
+        if isinstance(old_fwp_ref, str) and old_fwp_ref:
+            old_fwp_path = resolve_workpaper_path(assessment_path, old_fwp_ref)
+            if old_fwp_path.is_file():
+                fwp_text = old_fwp_path.read_text(encoding="utf-8")
+                rel_fwp = Path(old_fwp_ref)
+                new_fwp_name = f"{rel_fwp.stem}-v{new_ver}{rel_fwp.suffix}"
+                new_fwp_rel = (
+                    (rel_fwp.parent / new_fwp_name).as_posix()
+                    if str(rel_fwp.parent) != "."
+                    else new_fwp_name
+                )
+                new_fwp_path = resolve_workpaper_path(out_path, new_fwp_rel)
+                new_prov["formal_workpaper_ref"] = new_fwp_rel
+                cloned_text_wps.append((new_fwp_path, fwp_text))
+                epi_overrides[new_fwp_path.resolve()] = fwp_text
+
     # Drop inherited supersedes links so v3 only supersedes v2
     new_links = [
         lk
@@ -5382,7 +5447,11 @@ def supersede_record(
 
     old_errs, old_warns = validate_record(old_data, assessment_path, schema_path=schema_path)
     new_errs, new_warns = validate_record(
-        new_data, out_path, schema_path=schema_path, ach_wp_overrides=wp_overrides or None
+        new_data,
+        out_path,
+        schema_path=schema_path,
+        ach_wp_overrides=wp_overrides or None,
+        epi_wp_overrides=epi_overrides or None,
     )
     all_errors = old_errs + new_errs
     all_warnings = extra_warns + old_warns + new_warns
@@ -5394,6 +5463,9 @@ def supersede_record(
             for wp_p, wp_payload in cloned_wps:
                 save_json(wp_p, wp_payload)
                 created_files.append(wp_p)
+            for fwp_p, fwp_txt in cloned_text_wps:
+                _atomic_write_text(fwp_p, fwp_txt)
+                created_files.append(fwp_p)
             save_json(out_path, new_data)
             if orig_out_bytes is None:
                 created_files.append(out_path)
@@ -6857,6 +6929,8 @@ def render_markdown(
         prov_parts.append(f"skill_chain={skills_str}")
     if not blind and not consumer and prov.get("routing_rationale"):
         prov_parts.append(f"routing=`{prov['routing_rationale']}`")
+    if not blind and not consumer and prov.get("formal_workpaper_ref"):
+        prov_parts.append(f"formal_workpaper=`{prov['formal_workpaper_ref']}`")
     lines.extend(["", "---", f"*Provenance:* {', '.join(prov_parts)}"])
     return "\n".join(lines) + "\n"
 
@@ -7994,6 +8068,12 @@ def evaluate_assessments(target: Path, schema_path: Path = DEFAULT_SCHEMA_PATH) 
                     referenced_wps.add(str(resolve_workpaper_path(p, art["workpaper_ref"])))
                 except ValueError:
                     pass
+        prov_obj = rec.get("provenance")
+        if isinstance(prov_obj, dict) and prov_obj.get("formal_workpaper_ref"):
+            try:
+                referenced_wps.add(str(resolve_workpaper_path(p, prov_obj["formal_workpaper_ref"])))
+            except ValueError:
+                pass
         items.append(
             {
                 "assessment_id": rec.get("assessment_id"),
@@ -8480,6 +8560,84 @@ def _cmd_calibration(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_verify(args: argparse.Namespace) -> int:
+    import ashlar_epistemic
+
+    res = ashlar_epistemic.verify_target(Path(args.path), formal_only=args.formal_only)
+    if args.format == "json":
+        _write_stdout_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n")
+    else:
+        status = "OK" if res["ok"] else "FAILED"
+        lines = [
+            f"Formal verification {status}: {res['count']} item(s), "
+            f"{res['error_count']} error(s), {res['warning_count']} warning(s)."
+        ]
+        if res["mode"] == "epi-file":
+            rep = res["report"]
+            for err in rep.get("errors") or []:
+                lines.append(f"  ERROR [{err['code']}]: {err['message']}")
+            for warn in rep.get("warnings") or []:
+                lines.append(f"  WARNING [{warn['code']}]: {warn['message']}")
+        else:
+            for item in res.get("items") or []:
+                mark = "OK" if item["ok"] else "FAIL"
+                lines.append(f"  [{mark}] {item['assessment_id']} ({item['path']}, mode={item['mode']})")
+                for err in item["errors"]:
+                    lines.append(f"    ERROR: {err}")
+                for warn in item["warnings"]:
+                    lines.append(f"    WARN: {warn}")
+        _write_stdout_text("\n".join(lines) + "\n")
+    return 0 if res["ok"] else 1
+
+
+def _cmd_export_epi(args: argparse.Namespace) -> int:
+    import ashlar_epistemic
+
+    src = Path(args.file)
+    data = load_record(src)
+    ws_dir = src.parent
+    known_ids: set[str] = set()
+    if ws_dir.is_dir():
+        for p in discover_assessment_files(ws_dir):
+            try:
+                rec = load_record(p)
+                if rec.get("assessment_id"):
+                    known_ids.add(str(rec["assessment_id"]))
+            except (OSError, ValueError, json.JSONDecodeError):
+                continue
+    epi_text = ashlar_epistemic.render_epi_from_assessment(data, known_upstream_ids=known_ids)
+    if args.out:
+        out_p = Path(args.out)
+        if out_p.exists() and not args.force:
+            print(f"ERROR: Output file already exists: {out_p} (pass --force to overwrite).", file=sys.stderr)
+            return 1
+        _atomic_write_text(out_p, epi_text)
+        _write_stdout_text(f"Exported epistemic workpaper -> {out_p}\n")
+    else:
+        _write_stdout_text(epi_text)
+    return 0
+
+
+def _cmd_sync_epi(args: argparse.Namespace) -> int:
+    import ashlar_epistemic
+
+    summary, errs, warns = ashlar_epistemic.sync_epi_to_assessment(
+        Path(args.epi_file),
+        Path(args.assessment),
+        if_updated_at=args.if_updated_at,
+        dry_run=args.dry_run,
+        schema_path=Path(args.schema),
+    )
+    for w in warns:
+        print(f"WARN: {w}", file=sys.stderr)
+    if errs:
+        for e in errs:
+            print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    _write_stdout_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     import ashlar_web
 
@@ -8609,6 +8767,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("path", help="Assessment file or directory.")
     p_eval.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
     p_eval.set_defaults(func=_cmd_eval)
+
+    p_ver = sub.add_parser("verify", help="Run formal epistemic verification across .epi workpaper(s) or JSON assessments.")
+    p_ver.add_argument("path", help="Path to .epi file, assessment JSON file, or assessment directory.")
+    p_ver.add_argument("--formal-only", action="store_true", help="Only verify records with provenance.formal_workpaper_ref set.")
+    p_ver.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text).")
+    p_ver.set_defaults(func=_cmd_verify)
+
+    p_eepi = sub.add_parser("export-epi", help="Generate a plain-text epistemic (.epi) formal workpaper from an assessment JSON.")
+    p_eepi.add_argument("file", help="Source assessment JSON file.")
+    p_eepi.add_argument("--out", help="Optional output .epi file path (defaults to stdout).")
+    p_eepi.add_argument("--force", action="store_true", help="Allow overwriting an existing output file.")
+    p_eepi.set_defaults(func=_cmd_export_epi)
+
+    p_sepi = sub.add_parser("sync-epi", help="Verify an .epi workpaper and sync provenance.formal_workpaper_ref and formal fields into assessment JSON.")
+    p_sepi.add_argument("epi_file", help="Path to verified .epi workpaper (inside the assessment directory).")
+    p_sepi.add_argument("--assessment", required=True, help="Target assessment JSON file.")
+    p_sepi.add_argument("--if-updated-at", help="Optimistic lock: fail if record updated_at/created_at differs.")
+    p_sepi.add_argument("--dry-run", action="store_true", help="Verify and validate without saving.")
+    p_sepi.add_argument("--schema", default=str(DEFAULT_SCHEMA_PATH), help="Path to JSON Schema.")
+    p_sepi.set_defaults(func=_cmd_sync_epi)
 
     p_proj = sub.add_parser("project", help="Project an assessment at L0, L1, or L2.")
     p_proj.add_argument("target", help="Assessment JSON file path or assessment_id[@vN] (with --dir).")

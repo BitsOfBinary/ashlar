@@ -71,6 +71,7 @@ Read [`.agents/skills/cti-assess/modes.md`](modes.md) before executing Fan-Out, 
   - *Wave 2a (after Phase 1 QoI):* `chronology`, `deception-check` (if QoI flags risk), and geometry-matched `ach` / `cluster-diamond` / `scenario-foresight` → run `recalc-ach` if ACH ran.
   - *Wave 2b:* `kac` and `devils-advocacy`.
   - *Wave 2c:* `indicators-signposts` and blocking `collection-gap` check.
+  - *Optional Tier 2/3 Formal Epistemic Pass (before Phase 3 prose):* When an assessment chains upstream claims/assumptions, mixes fuzzy timelines, or handles restricted TLP inputs, optionally author a plain-text `workpapers/<ASM-ID>.epi` model (`export-epi` can scaffold it), iterate until `verify` passes, and run `sync-epi <workpapers/ASM-ID.epi> --assessment <file>` before writing `claim.narrative`. Skip for Tier 1 triage. See `docs/formal-verification.md`.
 - **Subagent return envelope:** Return top-level recommendations beside the artefact (`{"sat_artifact": {...}, "recommended_links": [...], "recommended_collection_gaps": [...]}`), never nested inside `sat_artifacts[]`.
 - **Canonical cross-references:** `collection_gaps[].resolves[]` accepts `E#`, `H#`, `SC#`, `A#`, `S#`, `T#`, `cluster-diamond` relationship labels, and any `artifact_id`. `indicators-signposts[].target_hypothesis_id` accepts `H#`, `SC#`, `A#`, `cluster-diamond` relationship labels, and `artifact_id` for `cluster-diamond`, `chronology`, or `deception-check` only.
 
@@ -118,6 +119,9 @@ Read [`.agents/skills/cti-assess/modes.md`](modes.md) before executing Fan-Out, 
 | Offline HTML snapshot | `export-html <working_dir> --output <out.html> [--include-snapshots]` |
 | Query archive (`L0`) | `query --dir <working_dir> [--text ...] [--requirement <PIR>] [--source <substr\|grp:...>] [--fragile-only] [--active-only] [--open-signposts]` |
 | Rubric eval & orphan check | `eval <working_dir>` |
+| Formal epistemic verify | `verify <path> [--formal-only] [--format text\|json]` |
+| Export starter `.epi` workpaper | `export-epi <file> [--out <workpapers/id.epi>] [--force]` |
+| Verify & sync `.epi` to JSON | `sync-epi <epi_file> --assessment <file> [--dry-run]` |
 
 ## Harness-Agnostic Context Isolation
 

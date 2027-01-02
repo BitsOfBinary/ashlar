@@ -48,6 +48,7 @@ Requires **Python 3.10+** (pure standard library; use `python3` on macOS/Linux).
 ```sh
 python scripts/cti_assess.py serve --dir examples --open              # interactive local workbench (read-only on examples/)
 python scripts/cti_assess.py validate examples                        # verify schema, snapshots, and ACH math
+python scripts/cti_assess.py verify examples                          # run formal epistemic coherence checks
 python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --consumer
 python scripts/cti_assess.py render examples/unc6201-grimbolt-attribution.json --blind
 ```
@@ -231,6 +232,7 @@ For the 10 composable SAT skills in `.agents/skills/`, the 4-phase adaptive pipe
 | [docs/methodology.md](docs/methodology.md) | Lifecycle states, blind-review visibility matrix, tier-proportional verification, calibration, and UK PHIA scales |
 | [docs/schema.md](docs/schema.md) | Field-by-field JSON guide, SAT artefact types, local snapshots, and platform URI conventions |
 | [docs/ai-execution.md](docs/ai-execution.md) | 4-phase adaptive pipeline, SAT skill routing, corroboration permissions, `L0`/`L1`/`L2` budgets, ACH math, and portability |
+| [docs/formal-verification.md](docs/formal-verification.md) | Standalone `epistemic` (`.epi`) language, CTI prelude, Core 4 solvers, and Phase 2 formal workpaper sync |
 | [schema/assessment.schema.json](schema/assessment.schema.json) | Formal JSON Schema used to validate every assessment file |
 | [scripts/cti_assess.py](scripts/cti_assess.py) | Stdlib-first CLI to initialize, validate, snapshot, index, render, review, export, and serve assessments |
 | [templates/](templates/) | Starter Tier 1–3 JSON templates, [templates/README.md](templates/README.md), and editable [requirements.md](templates/requirements.md) |

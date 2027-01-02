@@ -49,14 +49,16 @@ dev = [
 
 [project.scripts]
 cti-assess = "cti_assess:main"
+epistemic = "epistemic.__main__:main"
 
 [tool.setuptools]
 package-dir = { "" = "scripts", "ashlar_schema" = "schema" }
-py-modules = ["cti_assess", "ashlar_web"]
-packages = ["ashlar_schema"]
+py-modules = ["cti_assess", "ashlar_web", "ashlar_epistemic"]
+packages = ["ashlar_schema", "epistemic"]
 
 [tool.setuptools.package-data]
 ashlar_schema = ["*.json"]
+epistemic = ["preludes/*.epi"]
 
 [tool.ruff]
 line-length = 120

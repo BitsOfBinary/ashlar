@@ -1,0 +1,36 @@
+// Formal epistemic (.epi) workpaper for ASM-2026-002
+import cti
+
+assessment ASM_2026_002 (id: "ASM-2026-002", corroboration_gap_documented: true) {
+  source GTIG (group: "GTIG")
+  source DOJ  (group: "DOJ", baseline_only: true)
+
+  evidence E1 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E2 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:31:00Z)
+  evidence E3 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E4 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E5 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E6 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E7 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E8 from GTIG (grade: Admiralty.B2, reported_at: 2026-02-20T15:30:00Z)
+  evidence E9 from DOJ  (grade: Admiralty.B2)
+
+  event T_zero_day   (time: 2024-06..2024-09, evidence: [E3])
+  event T_brickstorm (time: 2025-09-24, evidence: [E2])
+  event T_grimbolt   (time: 2025-09, evidence: [E1])
+  constraint T_zero_day precedes T_grimbolt
+
+  partition ACH_Hypotheses { H1, H2, H3 }
+
+  assert prob(H3) in PHIA.remote_chance
+  assert prob(H1) in PHIA.realistic_possibility
+  assert prob(H2) in PHIA.realistic_possibility
+
+  assumption A1 (fragility: Fragility.high, status: unverified) "Overlapping BRICKSTORM/GRIMBOLT and hypervisor tradecraft reflects direct single-cluster evolution rather than shared quartermaster supply across distinct clusters."
+  assumption A2 (fragility: Fragility.medium, status: unverified) "GTIG/Mandiant's non-publication of shared C2/crypto/registrar pivots reflects genuine cluster separation rather than redaction or operational C2 segregation."
+  assumption A3 (prob: PHIA.likely, fragility: Fragility.medium, status: unverified) "BRICKSTORM/GRIMBOLT appliance and ESXi Ghost-NIC/SPA tradecraft represents active, repeatable targeting rather than an isolated one-off."
+
+  claim Lead_Attribution
+    given H1
+    => (prob: PHIA.realistic_possibility, confidence: Confidence.low, tested: [H1])
+}

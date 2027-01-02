@@ -459,11 +459,104 @@ def _find_matching_assessment(program: Program, target_id: str) -> AssessmentDec
     return None
 
 
+def _load_upstream_assessments(
+    prog: Program,
+    search_paths: list[Path],
+    virtual_resolver: Any,
+) -> dict[str, AssessmentDecl]:
+    """Load all AssessmentDecl nodes reachable from prog via `use` declarations."""
+    from epistemic.parser import ModuleLoader
+
+    loader = ModuleLoader(search_paths=search_paths, virtual_resolver=virtual_resolver)
+    assessments: dict[str, AssessmentDecl] = {}
+    visiting: set[str] = set()
+    visited_progs: set[int] = set()
+
+    def _visit(p: Program, is_root: bool = False) -> None:
+        pid = id(p)
+        if pid in visited_progs:
+            return
+        visited_progs.add(pid)
+        for use in p.uses:
+            if use.assessment_name in assessments or use.assessment_name in visiting:
+                continue
+            try:
+                u_prog = loader.resolve_assessment(use.assessment_name, use.span, visiting)
+            except (FileNotFoundError, ParseError, ValueError):
+                continue
+            visiting.add(use.assessment_name)
+            _visit(u_prog)
+            visiting.discard(use.assessment_name)
+        for a in p.assessments:
+            if a.name in assessments and not is_root:
+                continue
+            assessments[a.name] = a
+
+    _visit(prog, is_root=True)
+    return assessments
+
+
+def _referenced_upstream_ids(data: dict[str, Any]) -> set[str]:
+    """Return normalized epi identifiers of upstream assessments referenced in links[] or evidence[]."""
+    refs: set[str] = set()
+    for lk in data.get("links") or []:
+        if not isinstance(lk, dict):
+            continue
+        if lk.get("target_type") in {"assessment", "assumption"}:
+            tid = str(lk.get("target_id") or "")
+            base_id = tid.split("@", 1)[0].split("#", 1)[0].strip()
+            if base_id:
+                refs.add(to_epi_ident(base_id))
+    for ev in data.get("evidence") or []:
+        if not isinstance(ev, dict):
+            continue
+        sref = str(ev.get("source_ref") or "").strip()
+        if sref.startswith("internal://assessments/"):
+            base_id = sref[len("internal://assessments/") :].split("@", 1)[0].split("#", 1)[0].strip()
+            if base_id:
+                refs.add(to_epi_ident(base_id))
+        sg = ev.get("source_grading") or {}
+        if isinstance(sg, dict):
+            for dref in sg.get("derived_from") or []:
+                if not isinstance(dref, str):
+                    continue
+                s = dref.strip()
+                if s.startswith("internal://assessments/"):
+                    base_id = s[len("internal://assessments/") :].split("@", 1)[0].split("#", 1)[0].strip()
+                else:
+                    base_id = s.split("@", 1)[0].split("#", 1)[0].strip()
+                if base_id:
+                    refs.add(to_epi_ident(base_id))
+    return refs
+
+
+def _classify_upstream_atom(
+    module_name: str,
+    atom_name: str,
+    upstream_assessments: dict[str, AssessmentDecl] | None,
+) -> tuple[str, AssessmentDecl | None]:
+    """Classify an upstream atom as 'hypothesis', 'assumption', or 'unknown'."""
+    if not upstream_assessments or module_name not in upstream_assessments:
+        return ("unknown", None)
+    up_asm = upstream_assessments[module_name]
+    up_assumptions = {a.name for a in up_asm.assumptions}
+    up_hypotheses = {h.name for h in up_asm.hypotheses} | {
+        m for part in up_asm.partitions for m in part.members
+    }
+    if atom_name in up_hypotheses and atom_name not in up_assumptions:
+        return ("hypothesis", up_asm)
+    if atom_name in up_assumptions:
+        return ("assumption", up_asm)
+    return ("unknown", up_asm)
+
+
 def _cross_check_epi_vs_json(
     data: dict[str, Any],
     asm: AssessmentDecl,
     path: Path,
     ref_label: str,
+    *,
+    upstream_assessments: dict[str, AssessmentDecl] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Verify structural and judgment sync between a verified .epi AssessmentDecl and assessment.json."""
     errors: list[str] = []
@@ -542,7 +635,9 @@ def _cross_check_epi_vs_json(
                     f"{path}: [formal:{ref_label}] assumption '{a['id']}' fragility mismatch: JSON='{a.get('fragility')}', .epi='{ea.fragility[1]}'."
                 )
 
-    # 5. Upstream assumption dependencies referenced in primary claim must be in links[]
+    # 5. Upstream dependencies referenced in claims:
+    #    - assumptions require depends_on assumption link in links[]
+    #    - hypotheses / partition members only require the upstream assessment to be referenced
     link_pairs = set()
     for lk in data.get("links") or []:
         if isinstance(lk, dict) and lk.get("relationship") == "depends_on" and lk.get("target_type") == "assumption":
@@ -550,12 +645,21 @@ def _cross_check_epi_vs_json(
             if "#" in tid:
                 head, anchor = tid.split("#", 1)
                 link_pairs.add((to_epi_ident(head.split("@", 1)[0]), to_epi_ident(anchor)))
+    referenced_upstream = _referenced_upstream_ids(data)
     for cl in asm.claims:
         if cl.given is None:
             continue
         for atom in collect_atoms(cl.given):
             if atom.module and atom.module != asm.name:
-                if (atom.module, atom.name) not in link_pairs:
+                kind, up_asm = _classify_upstream_atom(atom.module, atom.name, upstream_assessments)
+                if kind == "hypothesis":
+                    if atom.module not in referenced_upstream:
+                        up_label = up_asm.external_id if up_asm and up_asm.external_id else atom.module.replace("_", "-")
+                        errors.append(
+                            f"{path}: [formal:{ref_label}] claim '{cl.name}' references upstream hypothesis "
+                            f"'{atom.module}.{atom.name}' without referencing '{up_label}' in links[] or evidence[]."
+                        )
+                elif (atom.module, atom.name) not in link_pairs:
                     errors.append(
                         f"{path}: [formal:{ref_label}] claim '{cl.name}' depends on '{atom.module}.{atom.name}' "
                         f"without matching depends_on assumption link in JSON links[]."
@@ -672,7 +776,14 @@ def verify_assessment_formal(
         if asm is None:
             errors.append(f"{assessment_path}: [formal:{fwp_ref}] .epi workpaper contains no assessment block.")
         else:
-            sync_errs, sync_warns = _cross_check_epi_vs_json(data, asm, assessment_path, fwp_ref)
+            upstream_assessments = _load_upstream_assessments(prog, search_paths, v_resolver)
+            sync_errs, sync_warns = _cross_check_epi_vs_json(
+                data,
+                asm,
+                assessment_path,
+                fwp_ref,
+                upstream_assessments=upstream_assessments,
+            )
             errors.extend(sync_errs)
             warnings.extend(sync_warns)
         return errors, warnings, report.to_dict()
@@ -735,9 +846,10 @@ def sync_epi_to_assessment(
     except ParseError as exc:
         return ({}, [str(exc)], [])
 
+    search_paths = [epi_path.parent, assessment_path.parent, assessment_path.parent / "workpapers"]
     report = verify_program(
         prog,
-        search_paths=[epi_path.parent, assessment_path.parent, assessment_path.parent / "workpapers"],
+        search_paths=search_paths,
         virtual_resolver=v_resolver,
     )
     if not report.ok:
@@ -746,6 +858,8 @@ def sync_epi_to_assessment(
             [d.format() for d in report.errors],
             [d.format() for d in report.warnings],
         )
+
+    upstream_assessments = _load_upstream_assessments(prog, search_paths, v_resolver)
 
     asm = _find_matching_assessment(prog, aid)
     if asm is None:
@@ -779,7 +893,7 @@ def sync_epi_to_assessment(
                 if ea.fragility:
                     existing_kac[ea.name]["fragility"] = ea.fragility[1]
 
-    # Ensure upstream assumption dependencies appear in links[]
+    # Ensure upstream assumption dependencies appear in links[] (skip upstream hypotheses)
     links = data.setdefault("links", [])
     existing_links = {
         (lk.get("relationship"), lk.get("target_type"), str(lk.get("target_id") or ""))
@@ -791,7 +905,11 @@ def sync_epi_to_assessment(
             continue
         for atom in collect_atoms(cl.given):
             if atom.module and atom.module != asm.name:
-                target_id = f"{atom.module.replace('_', '-')}#{atom.name}"
+                kind, up_asm = _classify_upstream_atom(atom.module, atom.name, upstream_assessments)
+                if kind == "hypothesis":
+                    continue
+                up_ext_id = up_asm.external_id if up_asm and up_asm.external_id else atom.module.replace("_", "-")
+                target_id = f"{up_ext_id}#{atom.name}"
                 # Also skip if already matched with normalized form
                 norm_existing = {
                     (to_epi_ident(tid.split("#", 1)[0].split("@", 1)[0]), to_epi_ident(tid.split("#", 1)[1]))

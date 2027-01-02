@@ -1,0 +1,19 @@
+// Formal epistemic (.epi) workpaper for ASM-2026-003
+import cti
+use ASM_2026_002
+
+assessment ASM_2026_003 (id: "ASM-2026-003") {
+  source GTIG              (group: "GTIG")
+  source InternalTelemetry (group: "internal-telemetry", baseline_only: true)
+
+  evidence E1 from GTIG              (grade: Admiralty.C3, derived_from: [ASM_2026_002], diagnostic: false, external_uri: false)
+  evidence E2 from GTIG              (grade: Admiralty.B2, reported_at: 2026-02-20T17:30:00Z)
+  evidence E3 from GTIG              (grade: Admiralty.B2, reported_at: 2026-02-20T17:31:00Z)
+  evidence E4 from InternalTelemetry (grade: Admiralty.C3, external_uri: false)
+
+  assumption A1 (prob: PHIA.highly_likely, fragility: Fragility.medium, status: unverified) "Internal backup appliances and ESXi hosts lack sufficient host-EDR visibility for binary signatures to achieve timely detection."
+
+  claim Prioritize_GhostNIC_Controls
+    given (ASM_2026_002.H1 | ASM_2026_002.H2) & ASM_2026_002.A3 & A1
+    => (prob: PHIA.likely, confidence: Confidence.low)
+}

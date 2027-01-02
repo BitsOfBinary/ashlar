@@ -244,6 +244,10 @@ class TestLiveLifecycleMutations(_ServerTestBase):
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
             shutil.copytree(EXAMPLES_DIR, work, dirs_exist_ok=True)
+            p002_init = work / "unc6201-grimbolt-attribution.json"
+            rec002_init = cti_assess.load_record(p002_init)
+            rec002_init.get("provenance", {}).pop("formal_workpaper_ref", None)
+            cti_assess.save_json(p002_init, rec002_init)
             _, url, ctx = self._start_server(work)
             self.assertFalse(ctx["read_only"])
             hdr = {"X-Ashlar-Token": ctx["csrf_token"]}

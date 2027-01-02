@@ -382,7 +382,7 @@ class TestEpistemicStandaloneKernel(unittest.TestCase):
 class TestAshlarEpistemicIntegration(unittest.TestCase):
     """Integration tests between Ashlar JSON records, CLI, blind review, and .epi workpapers."""
 
-    def test_verify_examples_mode_a_auto_lower(self) -> None:
+    def test_verify_examples_formal_and_auto_lower(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = cti_assess.main(["verify", str(EXAMPLES_DIR), "--format", "json"])
@@ -390,6 +390,10 @@ class TestAshlarEpistemicIntegration(unittest.TestCase):
         res = json.loads(out.getvalue())
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["count"], 8)
+        formal_ids = {i["assessment_id"] for i in res["items"] if i["mode"] == "formal-workpaper"}
+        auto_ids = [i["assessment_id"] for i in res["items"] if i["mode"] == "auto-lowered"]
+        self.assertEqual(formal_ids, {"ASM-2026-002", "ASM-2026-003", "ASM-2026-004"})
+        self.assertEqual(len(auto_ids), 5)
 
     def test_export_sync_validate_drift_and_human_override(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -402,9 +406,9 @@ class TestAshlarEpistemicIntegration(unittest.TestCase):
             epi002 = wp_dir / "ASM-2026-002.epi"
             epi003 = wp_dir / "ASM-2026-003.epi"
 
-            # Export starter .epi via CLI
+            # Export starter .epi via CLI (overwrite existing example workpaper in temp copy)
             with contextlib.redirect_stdout(io.StringIO()):
-                rc_exp = cti_assess.main(["export-epi", str(p002), "--out", str(epi002)])
+                rc_exp = cti_assess.main(["export-epi", str(p002), "--out", str(epi002), "--force"])
             self.assertEqual(rc_exp, 0)
             self.assertTrue(epi002.is_file())
 
@@ -426,17 +430,36 @@ class TestAshlarEpistemicIntegration(unittest.TestCase):
             self.assertEqual(s_errs3, [], s_errs3)
             self.assertEqual(summary3["formal_workpaper_ref"], "workpapers/ASM-2026-003.epi")
 
+            # Upstream assumption A3 is kept in links[]; upstream hypotheses H1/H2 are NOT fabricated as assumption links
+            synced3 = cti_assess.load_record(p003)
+            assumption_targets = [
+                lk["target_id"]
+                for lk in synced3.get("links") or []
+                if lk.get("relationship") == "depends_on" and lk.get("target_type") == "assumption"
+            ]
+            self.assertEqual(assumption_targets, ["ASM-2026-002#A3"])
+
             # Drift check: altering ai_judgment probability triggers validate error
-            drifted = copy.deepcopy(cti_assess.load_record(p003))
+            drifted = copy.deepcopy(synced3)
             drifted["judgment"]["ai_judgment"]["estimative_probability"] = "highly-likely"
             drifted_errs, _ = cti_assess.validate_record(drifted, p003)
             self.assertTrue(any("ai_judgment.estimative_probability" in e for e in drifted_errs), drifted_errs)
 
-            # Drift check: dropping depends_on link triggers validate error
-            no_link = copy.deepcopy(cti_assess.load_record(p003))
+            # Drift check: dropping depends_on assumption link triggers error only for A3, not H1/H2
+            no_link = copy.deepcopy(synced3)
             no_link["links"] = []
             nl_errs, _ = cti_assess.validate_record(no_link, p003)
-            self.assertTrue(any("depends_on assumption link" in e for e in nl_errs), nl_errs)
+            self.assertTrue(any("ASM_2026_002.A3" in e and "depends_on assumption link" in e for e in nl_errs), nl_errs)
+            self.assertFalse(any("H1_direct_evolution" in e or "H2_shared_quartermaster" in e for e in nl_errs), nl_errs)
+
+            # Drift check: dropping both links[] and evidence[] upstream references triggers hypothesis reference error
+            no_ref = copy.deepcopy(no_link)
+            for ev in no_ref.get("evidence") or []:
+                if ev.get("id") == "E1":
+                    ev["source_ref"] = "https://example.com/unrelated"
+                    ev.get("source_grading", {}).pop("derived_from", None)
+            nr_errs, _ = cti_assess.validate_record(no_ref, p003)
+            self.assertTrue(any("references upstream hypothesis" in e for e in nr_errs), nr_errs)
 
             # Human override (amend) succeeds with non-blocking warning instead of blocking human authority
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

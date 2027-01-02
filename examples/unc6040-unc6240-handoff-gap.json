@@ -150,7 +150,8 @@
     "input_refs": [
       "https://cloud.google.com/blog/topics/threat-intelligence/cost-of-a-call-voice-phishing-data-extortion",
       "https://cloud.google.com/blog/topics/threat-intelligence/unc6040-proactive-hardening-recommendations"
-    ]
+    ],
+    "formal_workpaper_ref": "workpapers/ASM-2026-004.epi"
   },
   "sat_artifacts": [
     {

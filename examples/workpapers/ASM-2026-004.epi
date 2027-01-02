@@ -1,0 +1,22 @@
+// Formal epistemic (.epi) workpaper for ASM-2026-004
+import cti
+
+assessment ASM_2026_004 (id: "ASM-2026-004", corroboration_gap_documented: true) {
+  source GTIG (group: "GTIG")
+
+  evidence E1 from GTIG (grade: Admiralty.B2, reported_at: 2026-01-15T10:15:00Z)
+  evidence E2 from GTIG (grade: Admiralty.B2)
+  evidence E3 from GTIG (grade: Admiralty.B2)
+
+  event T1 (time: 2025, reported_at: 2025, evidence: [E1, E3])
+  event T2 (time: 2025..2026, reported_at: 2026-01-15, evidence: [E2])
+  event T3 (time: 2026-01-15, reported_at: 2026-01-15, evidence: [E1, E2, E3])
+  constraint T1 precedes T2
+  constraint T2 precedes T3
+
+  assumption A1 (fragility: Fragility.high, status: unverified) "Multi-month lag and distinct GTIG IDs reflect separate operators, not one team."
+
+  halt_gap CG1 (resolves: [D1, A1]) "Missing passive DNS, TLS certificate, hosting ASN, and cryptocurrency wallet clustering linking UNC6040 exfiltration infrastructure to UNC6240 Tuta accounts or DLS hosts."
+  halt_gap CG2 (resolves: [D1, A1]) "No corroborated private operator communications, shared handles, or third-party incident linkages confirming or refuting shared operators across GTIG clusters."
+  halt_gap CG3 (resolves: [D1, A1]) "Need victim-side Salesforce OAuth audit and bulk-query logs comparing exact exfiltrated objects/timestamps against data samples claimed in UNC6240 extortion notices."
+}

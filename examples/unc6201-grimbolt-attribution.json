@@ -254,7 +254,8 @@
     "input_refs": [
       "snapshots/ASM-2026-002-E1.json",
       "snapshots/ASM-2026-002-E2.json"
-    ]
+    ],
+    "formal_workpaper_ref": "workpapers/ASM-2026-002.epi"
   },
   "sat_artifacts": [
     {

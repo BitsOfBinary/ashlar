@@ -134,7 +134,8 @@
       "internal://assessments/ASM-2026-002",
       "snapshots/ASM-2026-002-E1.json",
       "snapshots/ASM-2026-002-E2.json"
-    ]
+    ],
+    "formal_workpaper_ref": "workpapers/ASM-2026-003.epi"
   },
   "sat_artifacts": [
     {

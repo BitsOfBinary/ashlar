@@ -205,7 +205,9 @@ class TestLifecycleAndCli(unittest.TestCase):
             # Reject forbids edit-only flags
             shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")
             p2 = d / "r.json"
-            cti_assess.save_json(p2, cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            r2_data = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            r2_data.get("provenance", {}).pop("formal_workpaper_ref", None)
+            cti_assess.save_json(p2, r2_data)
             with self.assertRaises(ValueError):
                 cti_assess.review_record(
                     p2,
@@ -418,6 +420,7 @@ class TestLifecycleAndCli(unittest.TestCase):
             shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")
             p_t2 = d / "t2.json"
             t2_rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            t2_rec.get("provenance", {}).pop("formal_workpaper_ref", None)
             t2_rec["decision_context"]["decision_differential"] = "moderate"
             t2_rec["sat_artifacts"] = [
                 {

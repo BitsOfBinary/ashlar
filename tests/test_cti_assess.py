@@ -589,6 +589,9 @@ class TestCtiAssess(unittest.TestCase):
             tmp = Path(td)
             shutil.copytree(EXAMPLES_DIR, tmp / "ex")
             target = tmp / "ex" / "unc6201-grimbolt-attribution.json"
+            target_init = cti_assess.load_record(target)
+            target_init.get("provenance", {}).pop("formal_workpaper_ref", None)
+            cti_assess.save_json(target, target_init)
             original_text = target.read_text(encoding="utf-8")
 
             # Reject endorse missing required high-fragility assumption A1 WITHOUT modifying disk
@@ -2466,6 +2469,7 @@ class TestCtiAssess(unittest.TestCase):
             d = Path(td)
             shutil.copytree(EXAMPLES_DIR / "snapshots", d / "snapshots")
             rec = copy.deepcopy(cti_assess.load_record(EXAMPLES_DIR / "virtualization-hunt-prioritization.json"))
+            rec.get("provenance", {}).pop("formal_workpaper_ref", None)
             rec["modules_enabled"].append("team-governance")
             rec["team_governance"] = {
                 "owner": "analyst:r1",
@@ -3000,6 +3004,7 @@ class TestCtiAssess(unittest.TestCase):
             cti_assess.save_json(wp_dst, wp_data)
 
             lw = copy.deepcopy(base)
+            lw.get("provenance", {}).pop("formal_workpaper_ref", None)
             ach_lw = next(a for a in lw["sat_artifacts"] if a["technique"] == "ach")
             ach_lw["workpaper_ref"] = "workpapers/lw-pivotal.ach.json"
             cti_assess.save_json(rec_path, lw)
@@ -3029,6 +3034,7 @@ class TestCtiAssess(unittest.TestCase):
             wp_dir.mkdir()
             rec_path = Path(td) / "single-grp.json"
             sg = copy.deepcopy(base)
+            sg.get("provenance", {}).pop("formal_workpaper_ref", None)
             sg["judgment"]["ai_judgment"]["analytic_confidence"] = "moderate"
             sg["judgment"]["effective_judgment"]["analytic_confidence"] = "moderate"
             wp_src = EXAMPLES_DIR / "workpapers" / "ASM-2026-002.ach.json"
